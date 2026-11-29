@@ -96,9 +96,21 @@ public class HeroStatCalculationService {
         HeroStatBlockResponse stageStats = switch (request.stageCode()) {
             case ASCENSION_4_80 -> effectiveBaseStats;
             case ASCENSION_4_85, ASCENSION_4_90 -> new HeroStatBlockResponse(
-                    multiplyFloor(minStats.attack(), selectedStageMultiplier.getAttackMultiplier()),
-                    multiplyFloor(minStats.armor(), selectedStageMultiplier.getArmorMultiplier()),
-                    multiplyFloor(minStats.hp(), selectedStageMultiplier.getHpMultiplier())
+                    scaleBetweenStages(
+                            effectiveBaseStats.attack(),
+                            ascension480.getAttackMultiplier(),
+                            selectedStageMultiplier.getAttackMultiplier()
+                    ),
+                    scaleBetweenStages(
+                            effectiveBaseStats.armor(),
+                            ascension480.getArmorMultiplier(),
+                            selectedStageMultiplier.getArmorMultiplier()
+                    ),
+                    scaleBetweenStages(
+                            effectiveBaseStats.hp(),
+                            ascension480.getHpMultiplier(),
+                            selectedStageMultiplier.getHpMultiplier()
+                    )
             );
         };
 
@@ -238,10 +250,10 @@ public class HeroStatCalculationService {
                 .intValueExact();
     }
 
-    private int multiplyFloor(Integer value, BigDecimal multiplier) {
+    private int scaleBetweenStages(Integer value, BigDecimal sourceMultiplier, BigDecimal targetMultiplier) {
         return BigDecimal.valueOf(value)
-                .multiply(multiplier)
-                .setScale(0, RoundingMode.FLOOR)
+                .multiply(targetMultiplier)
+                .divide(sourceMultiplier, 0, RoundingMode.HALF_UP)
                 .intValueExact();
     }
 
