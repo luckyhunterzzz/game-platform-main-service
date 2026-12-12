@@ -1,5 +1,6 @@
 package com.gameplatform.mainservice.hero.service;
 
+import com.gameplatform.mainservice.common.domain.enums.ContentStatus;
 import com.gameplatform.mainservice.exception.exceptions.BusinessValidationException;
 import com.gameplatform.mainservice.hero.domain.entity.Hero;
 import com.gameplatform.mainservice.hero.domain.entity.HeroClassEmblemBonusProfile;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +33,10 @@ public class HeroStatCalculationService {
     private final HeroClassEmblemBonusProfileRepository heroClassEmblemBonusProfileRepository;
 
     public HeroStatCalculationResponse calculate(Long heroId, HeroStatCalculationRequest request) {
+        return calculate(heroId, request, List.of(ContentStatus.values()));
+    }
+
+    HeroStatCalculationResponse calculate(Long heroId, HeroStatCalculationRequest request, List<ContentStatus> allowedStatuses) {
         Hero hero = heroRepository.findById(heroId)
                 .orElseThrow(() -> new NotFoundException("Hero not found: " + heroId));
 
@@ -44,7 +50,7 @@ public class HeroStatCalculationService {
         RarityEvolutionMultiplier ascension480 = getMultiplier(hero.getRarityId(), EvolutionStageCode.ASCENSION_4_80);
         RarityEvolutionMultiplier selectedStageMultiplier = getMultiplier(hero.getRarityId(), request.stageCode());
 
-        Hero costumeHero = resolveTargetCostumeHero(hero, request.costumeHeroId());
+        Hero costumeHero = resolveTargetCostumeHero(hero, request.costumeHeroId(), allowedStatuses);
         HeroClassEmblemBonusProfile emblemProfile = resolveEmblemProfile(hero.getHeroClassId(), request.emblemPathType());
 
         HeroStatBlockResponse baseStats = new HeroStatBlockResponse(
@@ -175,12 +181,13 @@ public class HeroStatCalculationService {
                 .getStars();
     }
 
-    private Hero resolveTargetCostumeHero(Hero hero, Long costumeHeroId) {
+    private Hero resolveTargetCostumeHero(Hero hero, Long costumeHeroId, List<ContentStatus> allowedStatuses) {
         if (costumeHeroId == null) {
             return null;
         }
 
         Hero costumeHero = heroRepository.findById(costumeHeroId)
+                .filter(costume -> allowedStatuses.contains(costume.getStatus()))
                 .orElseThrow(() -> new NotFoundException("Costume hero not found: " + costumeHeroId));
 
         if (!costumeHero.isCostume()) {

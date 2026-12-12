@@ -1,5 +1,6 @@
 package com.gameplatform.mainservice.hero.converter;
 
+import com.gameplatform.mainservice.common.domain.enums.ContentStatus;
 import com.gameplatform.mainservice.hero.dto.response.HeroCardResponse;
 import com.gameplatform.mainservice.hero.repository.projection.HeroCardProjection;
 import com.gameplatform.mainservice.publication.resolver.MediaUrlResolver;
@@ -18,6 +19,7 @@ class HeroPublicResponseConverterTest {
     void shouldIncludeAvailableCostumeCountInHeroCard() {
         HeroCardProjection projection = mock(HeroCardProjection.class);
         when(projection.getId()).thenReturn(104L);
+        when(projection.getStatus()).thenReturn(ContentStatus.BETA);
         when(projection.getBaseHeroId()).thenReturn(100L);
         when(projection.getIsCostume()).thenReturn(true);
         when(projection.getCostumeIndex()).thenReturn(4);
@@ -26,6 +28,7 @@ class HeroPublicResponseConverterTest {
         HeroCardResponse response = converter.toCardResponse(projection);
 
         assertThat(response.id()).isEqualTo(104L);
+        assertThat(response.status()).isEqualTo(ContentStatus.BETA);
         assertThat(response.baseHeroId()).isEqualTo(100L);
         assertThat(response.isCostume()).isTrue();
         assertThat(response.costumeIndex()).isEqualTo(4);

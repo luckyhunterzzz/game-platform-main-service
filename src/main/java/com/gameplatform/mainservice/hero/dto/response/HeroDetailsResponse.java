@@ -1,5 +1,6 @@
 package com.gameplatform.mainservice.hero.dto.response;
 
+import com.gameplatform.mainservice.common.domain.enums.ContentStatus;
 import com.gameplatform.mainservice.hero.dto.json.CostumeBonusJson;
 
 import java.time.LocalDate;
@@ -9,6 +10,7 @@ public record HeroDetailsResponse(
         Long id,
         String slug,
         String name,
+        ContentStatus status,
 
         SimpleReferenceResponse element,
         HeroRarityResponse rarity,

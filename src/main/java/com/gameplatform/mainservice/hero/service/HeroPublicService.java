@@ -80,7 +80,8 @@ public class HeroPublicService {
             List<Long> alphaTalentIds,
             List<Long> roleGroupIds,
             List<Long> tagIds,
-            boolean includeDrafts
+            boolean includeDrafts,
+            boolean includeBeta
     ) {
         return self().getHeroesCached(
                 page,
@@ -95,7 +96,7 @@ public class HeroPublicService {
                 alphaTalentIds,
                 roleGroupIds,
                 tagIds,
-                canIncludeDrafts(includeDrafts)
+                new HeroCatalogVisibility(canIncludeDrafts(includeDrafts), includeBeta)
         );
     }
 
@@ -113,7 +114,7 @@ public class HeroPublicService {
             List<Long> alphaTalentIds,
             List<Long> roleGroupIds,
             List<Long> tagIds,
-            boolean includeDraftsAuthorized
+            HeroCatalogVisibility visibility
     ) {
         int normalizedPage = Math.max(page, 0);
         int normalizedSize = clamp(size, 1, 50);
@@ -129,7 +130,7 @@ public class HeroPublicService {
         List<Long> normalizedRoleGroupIds = normalizeIds(roleGroupIds);
         List<Long> normalizedTagIds = normalizeIds(tagIds);
 
-        Page<HeroCardResponse> heroPage = heroRepository.findReadyHeroCards(
+        Page<HeroCardResponse> heroPage = heroRepository.findHeroCards(
                 language.getJsonKey(),
                 StringUtils.hasText(search) ? search.trim() : null,
                 sqlFilterIds(normalizedElementIds),
@@ -148,7 +149,7 @@ public class HeroPublicService {
                 normalizedRoleGroupIds.isEmpty(),
                 sqlFilterIds(normalizedTagIds),
                 normalizedTagIds.isEmpty(),
-                includeDraftsAuthorized,
+                visibility.statusNames(),
                 pageable
         ).map(converter::toCardResponse);
 
@@ -358,8 +359,8 @@ public class HeroPublicService {
         return converter.toLookupResponses(results);
     }
 
-    public HeroDetailsResponse getDetails(String slug, HeroLanguage language, boolean includeDrafts) {
-        return self().getDetailsCached(slug, language, canIncludeDrafts(includeDrafts));
+    public HeroDetailsResponse getDetails(String slug, HeroLanguage language, boolean includeDrafts, boolean includeBeta) {
+        return self().getDetailsCached(slug, language, new HeroCatalogVisibility(canIncludeDrafts(includeDrafts), includeBeta));
     }
 
     @Transactional
@@ -403,43 +404,45 @@ public class HeroPublicService {
     }
 
     @Cacheable(cacheNames = CacheNames.PUBLIC_HERO_DETAILS)
-    public HeroDetailsResponse getDetailsCached(String slug, HeroLanguage language, boolean includeDraftsAuthorized) {
-        HeroDetailsProjection currentHero = findCurrentHero(slug, language, includeDraftsAuthorized);
-        return buildHeroDetails(currentHero, language.getJsonKey(), includeDraftsAuthorized);
+    public HeroDetailsResponse getDetailsCached(String slug, HeroLanguage language, HeroCatalogVisibility visibility) {
+        HeroDetailsProjection currentHero = findCurrentHero(slug, language, visibility);
+        return buildHeroDetails(currentHero, language.getJsonKey(), visibility);
     }
 
     public HeroStatCalculationResponse calculateStats(
             String slug,
             HeroLanguage language,
             boolean includeDrafts,
+            boolean includeBeta,
             HeroStatCalculationRequest request
     ) {
-        HeroDetailsProjection currentHero = findCurrentHero(slug, language, canIncludeDrafts(includeDrafts));
-        return heroStatCalculationService.calculate(currentHero.getId(), request);
+        HeroCatalogVisibility visibility = new HeroCatalogVisibility(canIncludeDrafts(includeDrafts), includeBeta);
+        HeroDetailsProjection currentHero = findCurrentHero(slug, language, visibility);
+        return heroStatCalculationService.calculate(currentHero.getId(), request, visibility.statuses());
     }
 
-    public HeroVariantsResponse getVariants(String slug, HeroLanguage language, boolean includeDrafts) {
-        return self().getVariantsCached(slug, language, canIncludeDrafts(includeDrafts));
+    public HeroVariantsResponse getVariants(String slug, HeroLanguage language, boolean includeDrafts, boolean includeBeta) {
+        return self().getVariantsCached(slug, language, new HeroCatalogVisibility(canIncludeDrafts(includeDrafts), includeBeta));
     }
 
     public HeroVariantsResponse getSummonVariants(String slug, HeroLanguage language) {
-        return self().getVariantsCached(slug, language, true);
+        return self().getVariantsCached(slug, language, new HeroCatalogVisibility(true, true));
     }
 
     @Cacheable(cacheNames = CacheNames.PUBLIC_HERO_VARIANTS)
-    public HeroVariantsResponse getVariantsCached(String slug, HeroLanguage language, boolean includeDraftsAuthorized) {
-        HeroDetailsProjection currentHero = findCurrentHero(slug, language, includeDraftsAuthorized);
-        HeroVariantSummaryProjection baseHero = findBaseHero(currentHero, language, includeDraftsAuthorized);
-        HeroDetailsResponse currentHeroDetails = buildHeroDetails(currentHero, language.getJsonKey(), includeDraftsAuthorized);
+    public HeroVariantsResponse getVariantsCached(String slug, HeroLanguage language, HeroCatalogVisibility visibility) {
+        HeroDetailsProjection currentHero = findCurrentHero(slug, language, visibility);
+        HeroVariantSummaryProjection baseHero = findBaseHero(currentHero, language, visibility);
+        HeroDetailsResponse currentHeroDetails = buildHeroDetails(currentHero, language.getJsonKey(), visibility);
 
         return new HeroVariantsResponse(
                 currentHeroDetails,
                 converter.toVariantSummary(baseHero),
-                buildVariantCostumes(baseHero.getId(), language, includeDraftsAuthorized)
+                buildVariantCostumes(baseHero.getId(), language, visibility)
         );
     }
 
-    private HeroDetailsResponse buildHeroDetails(HeroDetailsProjection hero, String locale, boolean includeDraftsAuthorized) {
+    private HeroDetailsResponse buildHeroDetails(HeroDetailsProjection hero, String locale, HeroCatalogVisibility visibility) {
         Hero currentHero = heroRepository.findById(hero.getId())
                 .orElseThrow(() -> new NotFoundException("Hero not found with id: " + hero.getId()));
         Hero baseHero = currentHero.isCostume()
@@ -476,7 +479,7 @@ public class HeroPublicService {
                 ? List.of()
                 : heroTagGroupRepository.findAllById(roleGroupIds);
         List<PassiveSkill> passiveSkills = findPassiveSkills(hero.getId());
-        List<Hero> costumes = findCostumes(hero, includeDraftsAuthorized);
+        List<Hero> costumes = findCostumes(hero, visibility);
         boolean hasOpenBugReport = bugReportRepository.existsByHeroIdAndIsOpenTrue(hero.getId());
 
         return converter.toDetailsResponse(
@@ -512,22 +515,17 @@ public class HeroPublicService {
         );
     }
 
-    private HeroDetailsProjection findCurrentHero(String slug, HeroLanguage language, boolean includeDraftsAuthorized) {
-        return heroRepository.findReadyHeroDetailsBySlug(slug, language.getJsonKey(), includeDraftsAuthorized)
+    private HeroDetailsProjection findCurrentHero(String slug, HeroLanguage language, HeroCatalogVisibility visibility) {
+        return heroRepository.findHeroDetailsBySlug(slug, language.getJsonKey(), visibility.statusNames())
                 .orElseThrow(() -> new NotFoundException("Hero not found with slug: " + slug));
     }
 
-    private HeroVariantSummaryProjection findBaseHero(HeroDetailsProjection hero, HeroLanguage language, boolean includeDraftsAuthorized) {
-        if (!Boolean.TRUE.equals(hero.getIsCostume())) {
-            return heroRepository.findReadyHeroVariantSummaryById(hero.getId(), language.getJsonKey(), includeDraftsAuthorized)
-                    .orElseThrow(() -> new NotFoundException("Hero not found with id: " + hero.getId()));
-        }
-
-        Long baseHeroId = hero.getBaseHeroId();
+    private HeroVariantSummaryProjection findBaseHero(HeroDetailsProjection hero, HeroLanguage language, HeroCatalogVisibility visibility) {
+        Long baseHeroId = Boolean.TRUE.equals(hero.getIsCostume()) ? hero.getBaseHeroId() : hero.getId();
         if (baseHeroId == null) {
             throw new NotFoundException("Hero not found with baseHeroId: " + baseHeroId);
         }
-        return heroRepository.findReadyHeroVariantSummaryById(baseHeroId, language.getJsonKey(), includeDraftsAuthorized)
+        return heroRepository.findVisibleHeroVariantSummaryById(baseHeroId, language.getJsonKey(), visibility.statusNames())
                 .orElseThrow(() -> new NotFoundException("Hero not found with baseHeroId: " + baseHeroId));
     }
 
@@ -541,7 +539,7 @@ public class HeroPublicService {
                 : passiveSkillRepository.findAllByIdIn(passiveIds);
     }
 
-    private List<Hero> findCostumes(HeroDetailsProjection hero, boolean includeDraftsAuthorized) {
+    private List<Hero> findCostumes(HeroDetailsProjection hero, HeroCatalogVisibility visibility) {
         Long variantsRootId = Boolean.TRUE.equals(hero.getIsCostume())
                 ? hero.getBaseHeroId()
                 : hero.getId();
@@ -550,21 +548,14 @@ public class HeroPublicService {
             return List.of();
         }
 
-        if (includeDraftsAuthorized) {
-            return heroRepository.findAllByBaseHeroIdAndStatusIn(
-                    variantsRootId,
-                    List.of(ContentStatus.READY, ContentStatus.DRAFT)
-            );
-        }
-
-        return heroRepository.findAllByBaseHeroIdAndStatus(variantsRootId, ContentStatus.READY);
+        return heroRepository.findAllByBaseHeroIdAndStatusIn(variantsRootId, visibility.statuses());
     }
 
-    private List<HeroVariantSummaryResponse> buildVariantCostumes(Long baseHeroId, HeroLanguage language, boolean includeDraftsAuthorized) {
-        return heroRepository.findReadyHeroVariantSummariesByBaseHeroId(
+    private List<HeroVariantSummaryResponse> buildVariantCostumes(Long baseHeroId, HeroLanguage language, HeroCatalogVisibility visibility) {
+        return heroRepository.findVisibleHeroVariantSummariesByBaseHeroId(
                         baseHeroId,
                         language.getJsonKey(),
-                        includeDraftsAuthorized
+                        visibility.statusNames()
                 )
                 .stream()
                 .map(converter::toVariantSummary)
@@ -602,7 +593,7 @@ public class HeroPublicService {
         }
     }
 
-    private String resolveHeroDisplayName(Hero hero) {
+    static String resolveHeroDisplayName(Hero hero) {
         if (hero == null) {
             return null;
         }

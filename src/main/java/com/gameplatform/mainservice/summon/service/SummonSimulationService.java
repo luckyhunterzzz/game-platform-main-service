@@ -783,7 +783,8 @@ public class SummonSimulationService {
                 hero.getNameJson(),
                 mediaUrlResolver.resolveUrl(hero.getPreviewBucket(), hero.getPreviewObjectKey()),
                 heroImageUrls(hero),
-                rarity == null ? null : rarity.getStars()
+                rarity == null ? null : rarity.getStars(),
+                hero.getStatus()
         );
     }
 

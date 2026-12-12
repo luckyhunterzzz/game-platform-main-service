@@ -85,6 +85,27 @@ class SummonSimulationServiceTest {
     }
 
     @Test
+    void betaHeroesAreSelectableInSimulator() {
+        UUID summonId = UUID.randomUUID();
+        UUID variantId = UUID.randomUUID();
+        when(summonRepository.findById(summonId)).thenReturn(Optional.of(
+                Summon.builder().id(summonId).status(ContentStatus.READY).build()));
+        when(variantRepository.findByIdAndSummonId(variantId, summonId)).thenReturn(Optional.of(
+                SummonVariant.builder().id(variantId).summonId(summonId).variantType(SummonVariantType.DEFAULT)
+                        .status(ContentStatus.READY).build()));
+        Hero beta = Hero.builder().id(10L).slug("beta-hero").rarityId(5L).status(ContentStatus.BETA).build();
+        when(heroRepository.findAll()).thenReturn(List.of(beta));
+        when(heroRepository.findAllById(any())).thenReturn(List.of(beta));
+        when(rarityRepository.findAllById(any())).thenReturn(List.of(Rarity.builder().id(5L).stars(5).build()));
+
+        assertThat(service.getConfig(summonId, variantId).selectableFiveStarHeroes()).singleElement()
+                .satisfies(hero -> {
+                    assertThat(hero.id()).isEqualTo(10L);
+                    assertThat(hero.status()).isEqualTo(ContentStatus.BETA);
+                });
+    }
+
+    @Test
     void shouldApplyIndependentBonusToBaseAndConditionalResultsOnly() {
         UUID summonId = UUID.randomUUID();
         UUID variantId = UUID.randomUUID();

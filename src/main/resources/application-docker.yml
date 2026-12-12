@@ -34,12 +34,16 @@ springdoc:
     enabled: false
 
 app:
+  hero-beta-release:
+    enabled: ${APP_HERO_BETA_RELEASE_ENABLED:true}
+    cron: "${APP_HERO_BETA_RELEASE_CRON:0 0 8 * * *}"
   outbox:
     batch-size: ${APP_OUTBOX_BATCH_SIZE:100}
     dispatch-cron: ${APP_OUTBOX_DISPATCH_CRON:0 */1 * * * *}
   kafka:
     topics:
       hero-bug-report-created: ${APP_KAFKA_TOPIC_HERO_BUG_REPORT_CREATED:hero-bug-report-created}
+      hero-beta-review-required: ${APP_KAFKA_TOPIC_HERO_BETA_REVIEW_REQUIRED:hero-beta-review-required}
   minio:
     endpoint: http://minio:9000
     access-key: ${MINIO_ROOT_USER}

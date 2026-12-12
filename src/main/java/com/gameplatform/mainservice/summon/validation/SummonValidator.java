@@ -61,6 +61,7 @@ public class SummonValidator {
     }
 
     private void validateUpsert(SummonCreateRequest request, UUID summonId) {
+        validateSummonStatus(request.status());
         validateSlug(request.slug(), summonId);
         validateLocalizedText(request.nameJson(), "nameJson");
         imageReferenceValidator.validate(request.imageBucket(), request.imageObjectKey());
@@ -74,14 +75,22 @@ public class SummonValidator {
     }
 
     public void validateVariantClone(SummonVariantCloneRequest request) {
+        validateSummonStatus(request.status());
         validateVariantPeriod(request.startsAt(), request.endsAt());
     }
 
     public void validateVariantUpdate(SummonVariantUpdateRequest request) {
+        validateSummonStatus(request.status());
         validateVariantPeriod(request.startsAt(), request.endsAt());
         List<SummonProbabilityCreateRequest> probabilities = safeList(request.probabilities());
         validateProbabilities(probabilities, request.status());
         validateBonusRules(safeList(request.bonusRules()), probabilities);
+    }
+
+    private void validateSummonStatus(ContentStatus status) {
+        if (status == ContentStatus.BETA) {
+            throw new BusinessValidationException("BETA status is only available for heroes");
+        }
     }
 
     public void validateVariantStatus(ContentStatus status, List<SummonProbability> probabilities) {
