@@ -1,5 +1,6 @@
 package com.gameplatform.mainservice.hero.validation;
 
+import com.gameplatform.mainservice.common.domain.enums.ContentStatus;
 import com.gameplatform.mainservice.exception.exceptions.BusinessValidationException;
 import com.gameplatform.mainservice.hero.dto.json.CostumeBonusJson;
 import com.gameplatform.mainservice.hero.dto.request.HeroUpsertRequest;
@@ -67,6 +68,10 @@ public class HeroValidator {
     }
 
     private void validateCommon(Long heroId, HeroUpsertRequest request) {
+        if (request.status() == ContentStatus.BETA && request.releaseDate() == null) {
+            throw new BusinessValidationException("releaseDate is required for a BETA hero");
+        }
+
         if (request.tagIds() == null || request.tagIds().isEmpty()) {
             throw new BusinessValidationException("Hero must have at least one tag");
         }

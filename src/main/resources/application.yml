@@ -38,12 +38,16 @@ publication:
     publish-cron: "0 0,15,30,45 * * * *"
 
 app:
+  hero-beta-release:
+    enabled: true
+    cron: "0 0 8 * * *"
   outbox:
     batch-size: 100
     dispatch-cron: "0 */1 * * * *"
   kafka:
     topics:
       hero-bug-report-created: hero-bug-report-created
+      hero-beta-review-required: hero-beta-review-required
   publications:
     page-size-default: 10
     page-size-max: 50

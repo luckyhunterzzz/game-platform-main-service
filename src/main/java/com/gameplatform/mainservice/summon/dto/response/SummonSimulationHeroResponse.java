@@ -1,5 +1,6 @@
 package com.gameplatform.mainservice.summon.dto.response;
 
+import com.gameplatform.mainservice.common.domain.enums.ContentStatus;
 import com.gameplatform.mainservice.hero.dto.json.LocalizedTextJson;
 
 public record SummonSimulationHeroResponse(
@@ -8,6 +9,7 @@ public record SummonSimulationHeroResponse(
         LocalizedTextJson nameJson,
         String previewUrl,
         LocalizedTextJson imageUrlJson,
-        Integer rarityStars
+        Integer rarityStars,
+        ContentStatus status
 ) {
 }

@@ -1,11 +1,14 @@
 package com.gameplatform.mainservice.hero.repository.projection;
 
+import com.gameplatform.mainservice.common.domain.enums.ContentStatus;
+
 import java.time.LocalDate;
 
 public interface HeroCardProjection {
     Long getId();
     String getSlug();
     String getName();
+    ContentStatus getStatus();
     Long getBaseHeroId();
     Boolean getIsCostume();
     Integer getCostumeIndex();

@@ -9,12 +9,15 @@ import com.gameplatform.mainservice.hero.repository.projection.OutfitterHeroProj
 import com.gameplatform.mainservice.hero.repository.projection.HeroReferenceValidationProjection;
 import com.gameplatform.mainservice.hero.repository.projection.HeroSearchProjection;
 import com.gameplatform.mainservice.hero.repository.projection.HeroVariantSummaryProjection;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -22,7 +25,8 @@ public interface HeroRepository extends JpaRepository<Hero, Long> {
 
     Optional<Hero> findBySlug(String slug);
 
-    Optional<Hero> findBySlugAndStatus(String slug, ContentStatus status);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<Hero> findAllByStatusAndReleaseDateLessThanEqualOrderByIdAsc(ContentStatus status, LocalDate today);
 
     Optional<Hero> findBySlugAndStatusIn(String slug, List<ContentStatus> statuses);
 
@@ -121,6 +125,7 @@ public interface HeroRepository extends JpaRepository<Hero, Long> {
             value = """
                     SELECT
                         h.id AS id,
+                        h.status AS status,
                         h.slug AS slug,
                         COALESCE(h.name_json ->> :locale, h.slug) AS name,
                         h.base_hero_id AS baseHeroId,
@@ -130,7 +135,7 @@ public interface HeroRepository extends JpaRepository<Hero, Long> {
                             SELECT COUNT(*)
                             FROM heroes costume
                             WHERE costume.base_hero_id = COALESCE(h.base_hero_id, h.id)
-                              AND (costume.status = 'READY' OR (:includeDrafts = true AND costume.status = 'DRAFT'))
+                              AND costume.status IN (:statuses)
                         ) AS INTEGER) AS availableCostumeCount,
                         COALESCE(NULLIF(h.image_bucket_json ->> :locale, ''), NULLIF(h.image_bucket_json ->> 'ru', ''), NULLIF(h.image_bucket_json ->> 'en', '')) AS imageBucket,
                         COALESCE(NULLIF(h.image_object_key_json ->> :locale, ''), NULLIF(h.image_object_key_json ->> 'ru', ''), NULLIF(h.image_object_key_json ->> 'en', '')) AS imageObjectKey,
@@ -158,7 +163,7 @@ public interface HeroRepository extends JpaRepository<Hero, Long> {
                     JOIN mana_speeds ms ON ms.id = h.mana_speed_id
                     LEFT JOIN families f ON f.id = h.family_id
                     LEFT JOIN alpha_talents at ON at.id = h.alpha_talent_id
-                    WHERE (h.status = 'READY' OR (:includeDrafts = true AND h.status = 'DRAFT'))
+                    WHERE h.status IN (:statuses)
                       AND (:search IS NULL OR LOWER(COALESCE(h.name_json ->> :locale, h.slug)) LIKE LOWER(CONCAT('%', :search, '%')))
                       AND (:elementIdsEmpty = true OR h.element_id IN (:elementIds))
                       AND (:rarityIdsEmpty = true OR h.rarity_id IN (:rarityIds))
@@ -188,7 +193,7 @@ public interface HeroRepository extends JpaRepository<Hero, Long> {
             countQuery = """
                     SELECT COUNT(*)
                     FROM heroes h
-                    WHERE (h.status = 'READY' OR (:includeDrafts = true AND h.status = 'DRAFT'))
+                    WHERE h.status IN (:statuses)
                       AND (:search IS NULL OR LOWER(COALESCE(h.name_json ->> :locale, h.slug)) LIKE LOWER(CONCAT('%', :search, '%')))
                       AND (:elementIdsEmpty = true OR h.element_id IN (:elementIds))
                       AND (:rarityIdsEmpty = true OR h.rarity_id IN (:rarityIds))
@@ -212,7 +217,7 @@ public interface HeroRepository extends JpaRepository<Hero, Long> {
                     """,
             nativeQuery = true
     )
-    Page<HeroCardProjection> findReadyHeroCards(
+    Page<HeroCardProjection> findHeroCards(
             @Param("locale") String locale,
             @Param("search") String search,
             @Param("elementIds") List<Long> elementIds,
@@ -231,13 +236,14 @@ public interface HeroRepository extends JpaRepository<Hero, Long> {
             @Param("roleGroupIdsEmpty") boolean roleGroupIdsEmpty,
             @Param("tagIds") List<Long> tagIds,
             @Param("tagIdsEmpty") boolean tagIdsEmpty,
-            @Param("includeDrafts") boolean includeDrafts,
+            @Param("statuses") List<String> statuses,
             Pageable pageable
     );
 
     @Query(value = """
             SELECT
                 h.id AS id,
+                h.status AS status,
                 h.slug AS slug,
                 COALESCE(h.name_json ->> :locale, h.slug) AS name,
                 h.base_hero_id AS baseHeroId,
@@ -604,17 +610,18 @@ public interface HeroRepository extends JpaRepository<Hero, Long> {
             LEFT JOIN families f ON f.id = h.family_id
             LEFT JOIN alpha_talents at ON at.id = h.alpha_talent_id
             WHERE h.slug = :slug
-              AND (h.status = 'READY' OR (:includeDrafts = true AND h.status = 'DRAFT'))
+              AND h.status IN (:statuses)
             """, nativeQuery = true)
-    Optional<HeroDetailsProjection> findReadyHeroDetailsBySlug(
+    Optional<HeroDetailsProjection> findHeroDetailsBySlug(
             @Param("slug") String slug,
             @Param("locale") String locale,
-            @Param("includeDrafts") boolean includeDrafts
+            @Param("statuses") List<String> statuses
     );
 
     @Query(value = """
             SELECT
                 h.id AS id,
+                h.status AS status,
                 h.slug AS slug,
                 COALESCE(h.name_json ->> :locale, h.slug) AS name,
                 h.costume_index AS costumeIndex,
@@ -629,17 +636,18 @@ public interface HeroRepository extends JpaRepository<Hero, Long> {
             JOIN elements e ON e.id = h.element_id
             JOIN rarities r ON r.id = h.rarity_id
             WHERE h.id = :id
-              AND (h.status = 'READY' OR (:includeDrafts = true AND h.status = 'DRAFT'))
+              AND h.status IN (:statuses)
             """, nativeQuery = true)
-    Optional<HeroVariantSummaryProjection> findReadyHeroVariantSummaryById(
+    Optional<HeroVariantSummaryProjection> findVisibleHeroVariantSummaryById(
             @Param("id") Long id,
             @Param("locale") String locale,
-            @Param("includeDrafts") boolean includeDrafts
+            @Param("statuses") List<String> statuses
     );
 
     @Query(value = """
             SELECT
                 h.id AS id,
+                h.status AS status,
                 h.slug AS slug,
                 COALESCE(h.name_json ->> :locale, h.slug) AS name,
                 h.costume_index AS costumeIndex,
@@ -654,18 +662,19 @@ public interface HeroRepository extends JpaRepository<Hero, Long> {
             JOIN elements e ON e.id = h.element_id
             JOIN rarities r ON r.id = h.rarity_id
             WHERE h.base_hero_id = :baseHeroId
-              AND (h.status = 'READY' OR (:includeDrafts = true AND h.status = 'DRAFT'))
+              AND h.status IN (:statuses)
             ORDER BY COALESCE(h.costume_index, 2147483647) ASC, h.id ASC
             """, nativeQuery = true)
-    List<HeroVariantSummaryProjection> findReadyHeroVariantSummariesByBaseHeroId(
+    List<HeroVariantSummaryProjection> findVisibleHeroVariantSummariesByBaseHeroId(
             @Param("baseHeroId") Long baseHeroId,
             @Param("locale") String locale,
-            @Param("includeDrafts") boolean includeDrafts
+            @Param("statuses") List<String> statuses
     );
 
     @Query(value = """
             SELECT
                 h.id AS id,
+                h.status AS status,
                 h.slug AS slug,
                 COALESCE(h.name_json ->> :locale, h.slug) AS name,
                 h.costume_index AS costumeIndex,
@@ -689,6 +698,7 @@ public interface HeroRepository extends JpaRepository<Hero, Long> {
     @Query(value = """
             SELECT
                 h.id AS id,
+                h.status AS status,
                 h.slug AS slug,
                 COALESCE(h.name_json ->> :locale, h.slug) AS name,
                 h.costume_index AS costumeIndex,
@@ -708,11 +718,6 @@ public interface HeroRepository extends JpaRepository<Hero, Long> {
     List<HeroVariantSummaryProjection> findHeroVariantSummariesByBaseHeroId(
             @Param("baseHeroId") Long baseHeroId,
             @Param("locale") String locale
-    );
-
-    List<Hero> findAllByBaseHeroIdAndStatus(
-            Long baseHeroId,
-            ContentStatus status
     );
 
     List<Hero> findAllByBaseHeroIdAndStatusIn(

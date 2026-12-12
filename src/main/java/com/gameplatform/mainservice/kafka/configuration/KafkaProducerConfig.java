@@ -3,6 +3,7 @@ package com.gameplatform.mainservice.kafka.configuration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.gameplatform.mainservice.kafka.event.HeroBetaReviewRequiredEvent;
 import com.gameplatform.mainservice.kafka.event.HeroBugReportCreatedEvent;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
@@ -23,10 +24,19 @@ public class KafkaProducerConfig {
     public KafkaTemplate<String, HeroBugReportCreatedEvent> heroBugReportCreatedKafkaTemplate(
             KafkaProperties kafkaProperties
     ) {
-        ObjectMapper kafkaObjectMapper = buildKafkaObjectMapper();
-        JsonSerializer<HeroBugReportCreatedEvent> valueSerializer = new JsonSerializer<>(kafkaObjectMapper);
+        return createKafkaTemplate(kafkaProperties);
+    }
 
-        DefaultKafkaProducerFactory<String, HeroBugReportCreatedEvent> producerFactory =
+    @Bean
+    public KafkaTemplate<String, HeroBetaReviewRequiredEvent> heroBetaReviewRequiredKafkaTemplate(
+            KafkaProperties kafkaProperties
+    ) {
+        return createKafkaTemplate(kafkaProperties);
+    }
+
+    private <T> KafkaTemplate<String, T> createKafkaTemplate(KafkaProperties kafkaProperties) {
+        JsonSerializer<T> valueSerializer = new JsonSerializer<>(buildKafkaObjectMapper());
+        DefaultKafkaProducerFactory<String, T> producerFactory =
                 new DefaultKafkaProducerFactory<>(
                         buildProducerProperties(kafkaProperties),
                         new StringSerializer(),
