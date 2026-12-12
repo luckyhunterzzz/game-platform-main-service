@@ -23,8 +23,9 @@ public class HeroExpertOpinionPublicController {
     @GetMapping
     public ResponseEntity<List<HeroExpertOpinionPublicResponse>> getAll(
             @PathVariable String slug,
-            @RequestParam(defaultValue = "RU") HeroLanguage language
+            @RequestParam(defaultValue = "RU") HeroLanguage language,
+            @RequestParam(defaultValue = "false") boolean includeBeta
     ) {
-        return ResponseEntity.ok(service.getAllByHeroSlug(slug, language));
+        return ResponseEntity.ok(service.getAllByHeroSlug(slug, language, includeBeta));
     }
 }

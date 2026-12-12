@@ -57,8 +57,10 @@ public class HeroPublicController {
     public ResponseEntity<HeroDetailsResponse> getDetails(
             @PathVariable String slug,
             @RequestParam(defaultValue = "RU") HeroLanguage language,
-            @RequestParam(defaultValue = "false") boolean includeDrafts ) {
-        return ResponseEntity.ok(heroPublicService.getDetails(slug, language, includeDrafts));
+            @RequestParam(defaultValue = "false") boolean includeDrafts,
+            @RequestParam(defaultValue = "false") boolean includeBeta
+    ) {
+        return ResponseEntity.ok(heroPublicService.getDetails(slug, language, includeDrafts, includeBeta));
     }
 
     @PostMapping("/{slug:^(?!filters$|search$|names$)[a-z0-9-]+$}/report")
@@ -75,9 +77,10 @@ public class HeroPublicController {
             @PathVariable String slug,
             @RequestParam(defaultValue = "RU") HeroLanguage language,
             @RequestParam(defaultValue = "false") boolean includeDrafts,
+            @RequestParam(defaultValue = "false") boolean includeBeta,
             @RequestBody @Valid HeroStatCalculationRequest request
     ) {
-        return ResponseEntity.ok(heroPublicService.calculateStats(slug, language, includeDrafts, request));
+        return ResponseEntity.ok(heroPublicService.calculateStats(slug, language, includeDrafts, includeBeta, request));
     }
 
     @GetMapping
@@ -94,6 +97,7 @@ public class HeroPublicController {
             @RequestParam(required = false) List<Long> roleGroupIds,
             @RequestParam(required = false) List<Long> tagIds,
             @RequestParam(defaultValue = "false") boolean includeDrafts,
+            @RequestParam(defaultValue = "false") boolean includeBeta,
             @RequestParam(defaultValue = "RU") HeroLanguage language
     ) {
         return ResponseEntity.ok(heroPublicService.getHeroes(
@@ -109,7 +113,8 @@ public class HeroPublicController {
                 alphaTalentIds,
                 roleGroupIds,
                 tagIds,
-                includeDrafts
+                includeDrafts,
+                includeBeta
         ));
     }
 
@@ -117,8 +122,9 @@ public class HeroPublicController {
     public ResponseEntity<HeroVariantsResponse> getVariants(
             @PathVariable String slug,
             @RequestParam(defaultValue = "RU") HeroLanguage language,
-            @RequestParam(defaultValue = "false") boolean includeDrafts
+            @RequestParam(defaultValue = "false") boolean includeDrafts,
+            @RequestParam(defaultValue = "false") boolean includeBeta
     ) {
-        return ResponseEntity.ok(heroPublicService.getVariants(slug, language, includeDrafts));
+        return ResponseEntity.ok(heroPublicService.getVariants(slug, language, includeDrafts, includeBeta));
     }
 }

@@ -47,6 +47,7 @@ public class HeroPublicResponseConverter {
                 hero.getId(),
                 hero.getSlug(),
                 hero.getName(),
+                hero.getStatus(),
                 hero.getBaseHeroId(),
                 hero.getIsCostume(),
                 hero.getCostumeIndex(),
@@ -135,6 +136,7 @@ public class HeroPublicResponseConverter {
                 hero.getId(),
                 hero.getSlug(),
                 hero.getName(),
+                currentHero.getStatus(),
 
                 new SimpleReferenceResponse(
                         hero.getElementId(),
@@ -199,6 +201,7 @@ public class HeroPublicResponseConverter {
                                 costume.getId(),
                                 costume.getSlug(),
                                 getLocalized(costume.getNameJson(), locale),
+                                costume.getStatus(),
                                 costume.getCostumeIndex(),
                                 costume.getCostumeBonusJson()
                         ))
@@ -224,6 +227,7 @@ public class HeroPublicResponseConverter {
                 hero.getId(),
                 hero.getSlug(),
                 hero.getName(),
+                hero.getStatus(),
                 hero.getCostumeIndex(),
                 mediaUrlResolver.resolveUrl(hero.getImageBucket(), hero.getImageObjectKey()),
                 mediaUrlResolver.resolveUrl(hero.getPreviewBucket(), hero.getPreviewObjectKey()),
