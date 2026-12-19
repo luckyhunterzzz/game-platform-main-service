@@ -38,6 +38,8 @@ publication:
     publish-cron: "0 0,15,30,45 * * * *"
 
 app:
+  recognition:
+    tessdata-path: ${TESSDATA_PREFIX:tessdata}
   hero-beta-release:
     enabled: true
     cron: "0 0 8 * * *"

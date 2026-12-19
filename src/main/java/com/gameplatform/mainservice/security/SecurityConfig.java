@@ -31,6 +31,7 @@ public class SecurityConfig {
                 .addFilterBefore(new MdcCorrelationFilter(), UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(new GatewayHeadersAuthFilter(), UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/v1/public/alliances", "/api/v1/public/alliances/**").authenticated()
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/public/summons/*/variants/*/simulation-config",
