@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.time.OffsetDateTime;
 import java.util.stream.Collectors;
@@ -169,6 +170,11 @@ public class GlobalExceptionHandler {
     ) {
         log.warn("Client disconnected before response was fully written at {}: {}", request.getRequestURI(), ex.getMessage());
         return ResponseEntity.noContent().build();
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> handleUploadTooLarge(HttpServletRequest request) {
+        return buildResponse(HttpStatus.PAYLOAD_TOO_LARGE, "Upload exceeds the configured size limit", request);
     }
 
     @ExceptionHandler(Exception.class)

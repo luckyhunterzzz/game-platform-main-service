@@ -56,6 +56,28 @@ docker compose up -d main-service
 ```
 ### Local DebuggingIf running locally, ensure the service points to the correct database (configured in application-dev.yml or via env variables).
 
+## Screenshot recognition (local R&D)
+
+The Docker image includes Tesseract 5, Leptonica and the English, Russian and Japanese models.
+To update the service in a running local stack, run `docker compose up -d --build main-service`
+from `game-platform-infra`. No local model folder or extra volume is needed.
+
+For a Windows run outside Docker, run `./scripts/setup-ocr.ps1` once in PowerShell. The script downloads the English,
+Russian and Japanese [tessdata_fast 4.1.0 models](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)
+and checks their SHA-256 hashes. The models stay in the local `tessdata` folder, outside Git.
+Start the service from its project folder or set `TESSDATA_PREFIX` to the full path of the folder
+that contains the three `.traineddata` files. On Linux, install native Tesseract 5 and Leptonica
+libraries as well.
+
+Admins can send one PNG or JPEG as the multipart field `file` to
+`POST /api/v1/admin/recognition/scan`. The limits are 5 MB, 12 megapixels and 8192 pixels per side.
+Send the next image after the previous scan finishes.
+
+The response includes `fileName`, `width`, `height`, `fileSizeBytes`, `engine`, `languages`,
+`processingTimeMs` and `rawText`. Display `rawText` as plain text with its original line breaks.
+The engine reads the full image and may return an empty string. The service does not store scans.
+Invalid files return HTTP 400, large uploads return 413 and a busy or unavailable engine returns 503.
+
 ## 📝 Diagnostic Response
 The `/admin/test` endpoint returns a detailed diagnostic JSON:
 `authCheck`: Boolean flags for `isAdmin/isSuperadmin`.
