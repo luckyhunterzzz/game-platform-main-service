@@ -29,6 +29,42 @@ public class RecognitionService {
         this.tessdata = Path.of(tessdata).toAbsolutePath();
     }
 
+    public VisualTable.Page visual(MultipartFile file, VisualTable.Area area, List<String> gallery,
+                                   java.util.Map<String,String> known) {
+        if (!scanSlot.tryAcquire()) throw new RecognitionUnavailableException("Scanner busy");
+        try {
+            return new VisualTable(gallery, known, this::nickname).read(reader.read(file), area, new ScoreReader(tessdata));
+        } catch (LinkageError failure) {
+            throw new RecognitionUnavailableException("OpenCV unavailable", failure);
+        } finally {
+            scanSlot.release();
+        }
+    }
+
+    String nickname(BufferedImage image) {
+        var engine = new net.sourceforge.tess4j.Tesseract();
+        int width = image.getWidth(), height = image.getHeight();
+        var padded = new BufferedImage(width+20,height+20,BufferedImage.TYPE_INT_RGB);
+        var graphics = padded.createGraphics();
+        try {
+            graphics.setColor(java.awt.Color.WHITE);
+            graphics.fillRect(0,0,width+20,height+20);
+            for (int y=0;y<height;y++) for (int x=0;x<width;x++) {
+                int rgb = image.getRGB(x,y);
+                if ((rgb>>16&255)>=155 && (rgb>>8&255)>=95 && (rgb&255)>=115) padded.setRGB(x+10,y+10,0);
+            }
+        } finally { graphics.dispose(); }
+        engine.setDatapath(tessdata.toString());
+        engine.setLanguage(String.join("+", LANGUAGES));
+        engine.setPageSegMode(TessPageSegMode.PSM_SINGLE_LINE);
+        try {
+            return engine.doOCR(width+20, height+20, rgbPixels(padded), 24, null, List.of())
+                    .strip().replaceAll("\\s+", " ");
+        } catch (TesseractException | RuntimeException | LinkageError failure) {
+            return "";
+        }
+    }
+
     public ScanResponse scan(MultipartFile file) {
         if (!scanSlot.tryAcquire()) {
             throw new RecognitionUnavailableException("Another scan is running. Please try again later.");
