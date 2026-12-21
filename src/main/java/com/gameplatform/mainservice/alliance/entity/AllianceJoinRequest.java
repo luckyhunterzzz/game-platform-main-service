@@ -36,7 +36,11 @@ public class AllianceJoinRequest {
     @Column(name = "submitted_at", nullable = false)
     private Instant submittedAt;
 
-    public AllianceJoinRequest(UUID allianceId, UUID userId, String message) {
+    @Column(length = 128)
+    private String nickname;
+
+    public AllianceJoinRequest(UUID allianceId, UUID userId, String nickname, String message) {
+        this.nickname = nickname;
         this.allianceId = allianceId;
         this.userId = userId;
         this.requestText = message == null || message.isBlank() ? null : MESSAGE_PREFIX + message.strip();
