@@ -45,6 +45,13 @@ public class AllianceMember {
         this.joinedAt = Instant.now();
     }
 
+    @Column(length = 128)
+    private String nickname;
+
+    public void changeNickname(String nickname) {
+        this.nickname = nickname;
+    }
+
     public void rememberUsername(String name) {
         if (name != null && !name.isBlank()) username = name;
     }

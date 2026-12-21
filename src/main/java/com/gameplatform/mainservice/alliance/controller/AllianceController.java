@@ -24,6 +24,8 @@ import com.gameplatform.mainservice.exception.model.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -203,13 +205,13 @@ public class AllianceController {
         return access.search(userId(principal), query, page);
     }
 
-    public record Application(@jakarta.validation.constraints.Size(max = 200) String message) {}
+    public record Application(@NotBlank @Size(max = 128) String nickname, @Size(max = 200) String message) {}
 
     @PostMapping("/{id}/requests")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void apply(Principal principal, @PathVariable UUID id,
-                      @Valid @RequestBody(required = false) Application input) {
-        access.apply(id, userId(principal), input == null ? null : input.message());
+                      @Valid @RequestBody Application input) {
+        access.apply(id, userId(principal), input.nickname(), input.message());
     }
 
     @GetMapping("/{id}/requests")
@@ -230,6 +232,15 @@ public class AllianceController {
     @GetMapping("/{id}/members")
     public List<AllianceAccessService.Member> members(Principal principal, @PathVariable UUID id) {
         return access.users(id, userId(principal));
+    }
+
+    public record NicknameChange(@NotBlank @Size(max = 128) String nickname) {}
+
+    @PatchMapping("/{id}/members/{target}/nickname")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changeNickname(Principal principal, @PathVariable UUID id, @PathVariable UUID target,
+                               @Valid @RequestBody NicknameChange input) {
+        access.changeNickname(id, userId(principal), target, input.nickname());
     }
 
     @PatchMapping("/{id}/members/{target}")
