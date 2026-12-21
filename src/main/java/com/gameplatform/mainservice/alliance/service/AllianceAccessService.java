@@ -26,8 +26,8 @@ public class AllianceAccessService {
     private final AllianceMemberRepository members;
     private final AllianceJoinRequestRepository requests;
 
-    public record Member(UUID userId, String username, Role role, Instant joinedAt) {}
-    public record Request(UUID id, String message, Instant submittedAt) {}
+    public record Member(UUID userId, String nickname, Role role, Instant joinedAt) {}
+    public record Request(UUID id, String nickname, String message, Instant submittedAt) {}
     public record SearchPage(List<AllianceRepository.SearchItem> items, boolean hasNext) {}
 
     @Transactional(readOnly = true)
@@ -40,14 +40,24 @@ public class AllianceAccessService {
         return new SearchPage(result.getContent(), result.hasNext());
     }
 
-    public void apply(UUID id, UUID user, String message) {
+    private static String validatedNickname(String value) {
+        String name = value == null ? "" : value.strip();
+        if (name.length() > 128 || !name.matches(".*[\\p{L}\\p{N}\\p{P}\\p{S}].*")
+                || name.codePoints().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Invalid nickname");
+        }
+        return name;
+    }
+
+    public void apply(UUID id, UUID user, String nickname, String message) {
+        String name = validatedNickname(nickname);
         if (message != null && message.indexOf(0) >= 0) throw new IllegalArgumentException("Invalid message");
         lock(id);
         if (members.findByAllianceIdAndUserId(id, user).isPresent()) {
             throw new IllegalArgumentException("Already a member");
         }
         if (!requests.existsByAllianceIdAndUserId(id, user)) {
-            requests.save(new AllianceJoinRequest(id, user, message));
+            requests.save(new AllianceJoinRequest(id, user, name, message));
         }
     }
 
@@ -55,7 +65,7 @@ public class AllianceAccessService {
     public List<Request> pending(UUID id, UUID user) {
         requireManager(id, user);
         return requests.findAllByAllianceIdOrderBySubmittedAt(id).stream()
-                .map(r -> new Request(r.getId(), r.getMessage(), r.getSubmittedAt())).toList();
+                .map(r -> new Request(r.getId(), r.getNickname(), r.getMessage(), r.getSubmittedAt())).toList();
     }
 
     public void decide(UUID id, UUID user, UUID requestId, boolean accept) {
@@ -64,7 +74,9 @@ public class AllianceAccessService {
         var request = requests.findByAllianceIdAndId(id, requestId)
                 .orElseThrow(() -> new NotFoundException("Request already processed or not found"));
         if (accept) {
-            members.save(new AllianceMember(alliance, request.getUserId(), null, Role.OBSERVER));
+            var accepted = new AllianceMember(alliance, request.getUserId(), null, Role.OBSERVER);
+            accepted.changeNickname(request.getNickname());
+            members.save(accepted);
         }
         requests.delete(request);
     }
@@ -73,8 +85,13 @@ public class AllianceAccessService {
     public List<Member> users(UUID id, UUID user) {
         requireManager(id, user);
         return members.findAllByAllianceIdOrderByJoinedAt(id).stream()
-                .map(m -> new Member(m.getUserId(), m.getUsername() != null && m.getUsername().contains("@")
-                        ? null : m.getUsername(), m.getRole(), m.getJoinedAt())).toList();
+                .map(m -> new Member(m.getUserId(), m.getNickname(), m.getRole(), m.getJoinedAt())).toList();
+    }
+
+    public void changeNickname(UUID id, UUID user, UUID target, String nickname) {
+        lock(id);
+        if (!user.equals(target)) requireManager(id, user);
+        member(id, target).changeNickname(validatedNickname(nickname));
     }
 
     public void changeRole(UUID id, UUID user, UUID target, Role role) {
