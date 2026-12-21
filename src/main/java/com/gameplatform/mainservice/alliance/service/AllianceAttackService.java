@@ -83,8 +83,21 @@ public class AllianceAttackService {
                 rs.getObject("target_defeated", Boolean.class), rs.getObject("cleanup", Boolean.class));
     }
 
+    @Transactional(readOnly = true)
+    public Map<String,String> signatures(UUID id, UUID warId, UUID user) {
+        authorizeScan(id, warId, user);
+        var known = new LinkedHashMap<String,String>();
+        jdbc.query("""
+                SELECT s.signature, coalesce(a.canonical_name,s.nickname)
+                FROM alliance.player_signatures s LEFT JOIN alliance.player_aliases a
+                ON a.alliance_id=s.alliance_id AND a.alias=s.nickname
+                WHERE s.alliance_id=? ORDER BY s.updated_at DESC LIMIT 500
+                """, rs -> { known.put(rs.getString(1),rs.getString(2)); }, id);
+        return known;
+    }
+
     @Transactional
-    public AllianceHistory save(UUID allianceId, UUID warId, UUID user, AllianceHistory history) {
+    public AllianceHistory save(UUID allianceId, UUID warId, UUID user, AllianceHistory history, boolean learn) {
         access.lock(allianceId);
         access.requireManager(allianceId, user);
         long version = revision(allianceId, warId);
@@ -97,6 +110,21 @@ public class AllianceAttackService {
         if (changed != 1) throw new StaleHistoryException();
 
         var rows = history.attacks();
+        if (learn) {
+            var confirmed = new HashMap<String,String>();
+            for (var row : rows) {
+                boolean blue = row.team() == Team.BLUE;
+                String key = blue ? row.leftPattern() : row.rightPattern();
+                String name = blue ? row.leftName() : row.rightName();
+                if (key != null) confirmed.merge(key, name, (a,b) -> a.equals(b) ? a : "");
+            }
+            confirmed.forEach((key,name) -> {
+                if (!name.isBlank() && !"UNKNOWN".equalsIgnoreCase(name)) jdbc.update("""
+                        INSERT INTO alliance.player_signatures(alliance_id,signature,nickname) VALUES (?,?,?)
+                        ON CONFLICT (alliance_id,signature) DO UPDATE SET nickname=excluded.nickname,updated_at=now()
+                        """, allianceId,key,name);
+            });
+        }
         jdbc.update("DELETE FROM alliance.war_attacks WHERE war_id = ?", warId);
         if (!rows.isEmpty()) {
             jdbc.batchUpdate("""
