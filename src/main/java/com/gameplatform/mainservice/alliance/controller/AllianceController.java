@@ -16,6 +16,7 @@ import com.gameplatform.mainservice.recognition.exception.RecognitionUnavailable
 import com.gameplatform.mainservice.alliance.dto.AllianceHistory;
 import com.gameplatform.mainservice.alliance.dto.AttackPreview;
 import com.gameplatform.mainservice.recognition.service.RecognitionService;
+import com.gameplatform.mainservice.recognition.service.VisualTable;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 import com.gameplatform.mainservice.alliance.entity.AllianceMember.Role;
 import com.gameplatform.mainservice.exception.exceptions.InvalidAuthenticationException;
@@ -113,8 +114,21 @@ public class AllianceController {
 
     @PutMapping("/{id}/wars/{warId}/attacks")
     public AllianceHistory saveAttacks(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
+                                       @RequestParam(defaultValue = "false") boolean learn,
                                        @Valid @RequestBody AllianceHistory history) {
-        return attacks.save(id, warId, userId(principal), history);
+        return attacks.save(id, warId, userId(principal), history, learn);
+    }
+
+    public record VisualInput(@NotNull VisualTable.Area area,
+            @NotNull @jakarta.validation.constraints.Size(max = 500)
+            List<@NotNull @jakarta.validation.constraints.Pattern(regexp = "(BLUE|RED):[A-Za-z0-9+/]{128}") String> roster) {}
+
+    @PostMapping(value = "/{id}/wars/{warId}/visual", consumes = "multipart/form-data")
+    public VisualTable.Page visual(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
+            @RequestPart("file") org.springframework.web.multipart.MultipartFile file,
+            @Valid @RequestPart("input") VisualInput input) {
+        var known = attacks.signatures(id, warId, userId(principal));
+        return recognition.visual(file, input.area(), input.roster(), known);
     }
 
     @PostMapping("/{id}/wars/{warId}/attacks/preview")
