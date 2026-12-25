@@ -14,6 +14,12 @@ import java.util.UUID;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class AllianceWar {
+    @Enumerated(EnumType.STRING)
+    @Column(length = 32)
+    private WarMode mode;
+
+    public void changeMode(WarMode mode) { this.mode = mode; }
+
     @Id
     @GeneratedValue
     private UUID id;

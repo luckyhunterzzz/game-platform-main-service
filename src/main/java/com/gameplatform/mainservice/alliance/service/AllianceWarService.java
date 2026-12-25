@@ -1,6 +1,7 @@
 package com.gameplatform.mainservice.alliance.service;
 
 import com.gameplatform.mainservice.alliance.entity.AllianceWar;
+import com.gameplatform.mainservice.alliance.entity.WarMode;
 import com.gameplatform.mainservice.alliance.repository.AllianceWarRepository;
 import com.gameplatform.mainservice.exception.exceptions.NotFoundException;
 import jakarta.validation.constraints.NotBlank;
@@ -22,14 +23,14 @@ public class AllianceWarService {
     private final AllianceAccessService access;
     private final AllianceWarRepository wars;
 
-    public record CreateWar(@NotNull LocalDate warDate, @NotBlank String opponentName,
+    public record CreateWar(@NotNull WarMode mode, @NotNull LocalDate warDate, @NotBlank String opponentName,
                             @Positive @Max(30) int teamSize, @Positive @Max(30) int opponentSize) {}
-    public record War(UUID id, LocalDate warDate, String opponentName, int teamSize, int opponentSize) {
+    public record War(UUID id, LocalDate warDate, String opponentName, int teamSize, int opponentSize, WarMode mode) {
         public java.math.BigDecimal getTeamAverage() { return AttackOutcomeCalculator.average(teamSize); }
         public java.math.BigDecimal getOpponentAverage() { return AttackOutcomeCalculator.average(opponentSize); }
 
         static War from(AllianceWar war) {
-            return new War(war.getId(), war.getWarDate(), war.getOpponentName(), war.getTeamSize(), war.getOpponentSize());
+            return new War(war.getId(), war.getWarDate(), war.getOpponentName(), war.getTeamSize(), war.getOpponentSize(), war.getMode());
         }
     }
     public record History(List<War> items, long total, boolean hasNext) {}
@@ -40,7 +41,16 @@ public class AllianceWarService {
         access.requireManager(id, user);
         var war = new AllianceWar(id, input.warDate(), AllianceService.validatedName(input.opponentName()),
                 input.teamSize(), input.opponentSize(), user);
+        war.changeMode(input.mode());
         return War.from(wars.save(war));
+    }
+
+    @Transactional
+    public War changeMode(UUID id, UUID user, UUID warId, WarMode mode) {
+        access.lock(id);
+        access.requireManager(id, user);
+        if (wars.updateMode(id, warId, mode) != 1) throw new NotFoundException("War not found");
+        return War.from(wars.findById(warId).orElseThrow(() -> new NotFoundException("War not found")));
     }
 
     @Transactional(readOnly = true)
