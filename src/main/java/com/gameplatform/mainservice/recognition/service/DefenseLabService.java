@@ -1,6 +1,7 @@
 package com.gameplatform.mainservice.recognition.service;
 
 import com.gameplatform.mainservice.hero.repository.HeroRepository;
+import com.gameplatform.mainservice.hero.repository.ElementRepository;
 import com.gameplatform.mainservice.recognition.model.Team;
 import com.gameplatform.mainservice.publication.resolver.MediaUrlResolver;
 import io.minio.GetObjectArgs;
@@ -27,6 +28,8 @@ public class DefenseLabService {
     private final MediaUrlResolver urls;
     private final ScreenshotReader reader;
     private final RecognitionService ocr;
+    private final ElementRepository elements;
+    private final Map<Long,Integer> colors = new HashMap<>();
 
     public record Progress(int loaded, int skipped, boolean ready) {}
     public record Match(long id, String ru, String en, boolean costume, Integer costumeIndex,
@@ -34,7 +37,8 @@ public class DefenseLabService {
     public record Slot(int x, int y, int width, int height, List<Match> matches) {}
     public record Defense(String nickname, int x, int y, int width, int height, List<Slot> slots, String signature) {}
     private record Reference(long id, String ru, String en, boolean costume, Integer index,
-                             String bucket, String key, List<float[]> variants) {}
+                             String bucket, String key, List<Variant> variants) {}
+    private record Variant(float[] original, float[] tinted, byte[] detail, byte[] alpha) {}
     private record Ranking(Reference hero, double score) {}
 
     private final List<Reference> catalog = new ArrayList<>();
@@ -52,12 +56,19 @@ public class DefenseLabService {
             ready = false;
         }
         if (!ready) {
+            if (cursor==0) {
+                colors.clear();
+                for (var element : elements.findAll()) {
+                    var name=element.getNameJson();
+                    if (name!=null) colors.put(element.getId(),background(name.en()+" "+name.ru()));
+                }
+            }
             var page = heroes.findByIdGreaterThanAndPreviewBucketIsNotNullAndPreviewObjectKeyIsNotNullOrderByIdAsc(
                     cursor, PageRequest.of(0, 25));
             for (var hero : page) {
                 String bucket = hero.getPreviewBucket(), key = hero.getPreviewObjectKey();
                 try (var stream = storage.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
-                    var variants = descriptors(stream.readNBytes(5 * 1024 * 1024));
+                    var variants = descriptors(stream.readNBytes(5 * 1024 * 1024),colors.getOrDefault(hero.getElementId(),0));
                     var name = hero.getNameJson();
                     catalog.add(new Reference(hero.getId(), name == null ? null : name.ru(),
                             name == null ? null : name.en(), hero.isCostume(), hero.getCostumeIndex(),
@@ -73,32 +84,71 @@ public class DefenseLabService {
         return new Progress(catalog.size(), skipped, ready);
     }
 
-    private static List<float[]> descriptors(byte[] bytes) {
+    private static int background(String label) {
+        String s=label.toLowerCase(Locale.ROOT);
+        if (s.contains("holy") || s.contains("свят") || s.contains("желт") || s.contains("жёлт")) return 0xffdc32;
+        if (s.contains("ice") || s.contains("лед") || s.contains("лёд")) return 0x54bced;
+        if (s.contains("fire") || s.contains("огонь")) return 0xe43937;
+        if (s.contains("nature") || s.contains("природ")) return 0x6ccd38;
+        if (s.contains("dark") || s.contains("тьм") || s.contains("тём")) return 0x963cbe;
+        return 0;
+    }
+
+    private static List<Variant> descriptors(byte[] bytes, int color) {
         MatOfByte source = new MatOfByte(bytes);
-        Mat image = null;
+        Mat image = null, rgba=null, alpha=new Mat(), tinted=new Mat();
         try {
             image = Imgcodecs.imdecode(source, Imgcodecs.IMREAD_COLOR);
             if (image.empty()) throw new IllegalArgumentException("Invalid preview");
             int w = image.cols(), h = image.rows();
-            var variants = new ArrayList<float[]>();
+            rgba=Imgcodecs.imdecode(source,Imgcodecs.IMREAD_UNCHANGED);
+            if (rgba.type()==CvType.CV_8UC4 && rgba.cols()==w && rgba.rows()==h) {
+                Core.extractChannel(rgba,alpha,3);
+                if (color!=0 && Core.minMaxLoc(alpha).minVal<255) {
+                    tinted.create(h,w,CvType.CV_8UC3);
+                    byte[] row=new byte[w*3], opacity=new byte[w];
+                    for(int y=0;y<h;y++) {
+                        image.get(y,0,row);
+                        alpha.get(y,0,opacity);
+                        double light=.55+.45*y/Math.max(1,h-1);
+                        for(int i=0;i<row.length;i++) {
+                            int a=opacity[i/3]&255;
+                            double bg=((color >> (8*(i%3)))&255)*light;
+                            row[i]=(byte)Math.round(((row[i]&255)*a+bg*(255-a))/255);
+                        }
+                        tinted.put(y,0,row);
+                    }
+                }
+            }
+            var variants = new ArrayList<Variant>();
             for (double zoom : new double[]{1, .9, .8}) {
                 int width = Math.max(1,(int)(w*zoom)), height = Math.max(1,(int)(h*zoom));
-                variants.add(describe(image, new Rect((w-width)/2,(h-height)/2,width,height)));
+                var box=new Rect((w-width)/2,(h-height)/2,width,height);
+                variants.add(new Variant(describe(image,box),tinted.empty()?null:describe(tinted,box),
+                        sample(tinted.empty()?image:tinted,box,24,30),alpha.empty()?null:sample(alpha,box,24,30)));
             }
             return variants;
         } finally {
             source.release();
+            if(rgba!=null) rgba.release();
+            alpha.release();
+            tinted.release();
             if (image != null) image.release();
         }
     }
 
-    // Normalized cross-correlation on spatial BGR samples, independent of global brightness.
-    private static float[] describe(Mat image, Rect box) {
+    private static byte[] sample(Mat image,Rect box,int width,int height) {
         Mat region = image.submat(box), small = new Mat();
         try {
-            Imgproc.resize(region, small, new Size(16, 20), 0, 0, Imgproc.INTER_AREA);
-            byte[] pixels = new byte[16*20*3];
+            Imgproc.resize(region, small, new Size(width,height), 0, 0, Imgproc.INTER_AREA);
+            byte[] pixels = new byte[width*height*image.channels()];
             small.get(0,0,pixels);
+            return pixels;
+        } finally { region.release(); small.release(); }
+    }
+
+    private static float[] describe(Mat image, Rect box) {
+            byte[] pixels=sample(image,box,16,20);
             float[] values = new float[pixels.length];
             float mean = 0;
             for (byte pixel : pixels) mean += pixel & 255;
@@ -111,23 +161,58 @@ public class DefenseLabService {
             double scale = 1 / Math.sqrt(Math.max(1,norm));
             for (int i=0; i<values.length; i++) values[i] *= (float)scale;
             return values;
-        } finally { region.release(); small.release(); }
     }
 
-    private List<Match> rank(float[] query, List<Reference> refs) {
+    private static double dot(float[] a,float[] b) {
+        double score=0;
+        for(int i=0;i<a.length;i++) score+=a[i]*b[i];
+        return score;
+    }
+
+    private static double coarse(float[] query, Variant v) {
+        double original=dot(query,v.original());
+        return v.tinted()==null?original:Math.max(original,dot(query,v.tinted()));
+    }
+
+    // Compare opaque pixels and signed horizontal/vertical edges on the shortlist only.
+    private static double refine(byte[] query,Variant v,double base) {
+        byte[] ref=v.detail(), mask=v.alpha();
+        double sumX=0,sumY=0,xx=0,yy=0,xy=0,dx=0,dy=0,dxy=0;
+        int n=0;
+        for(int p=0;p<24*30;p++) {
+            if(mask!=null && (mask[p]&255)<192) continue;
+            for(int i=p*3;i<p*3+3;i++) {
+                int x=query[i]&255,y=ref[i]&255;
+                n++; sumX+=x; sumY+=y; xx+=x*x; yy+=y*y; xy+=x*y;
+                for(int step=1;step<=24;step*=24) {
+                    if((step==1 && p%24==0) || p<step || (mask!=null && (mask[p-step]&255)<192)) continue;
+                    int a=x-(query[i-3*step]&255),b=y-(ref[i-3*step]&255);
+                    dx+=a*a; dy+=b*b; dxy+=a*b;
+                }
+            }
+        }
+        if(n<360 || dx==0 || dy==0) return base;
+        double norm=Math.sqrt(Math.max(1,(xx-sumX*sumX/n)*(yy-sumY*sumY/n)));
+        double portrait=(xy-sumX*sumY/n)/norm;
+        return .72*base+.20*portrait+.08*dxy/Math.sqrt(dx*dy);
+    }
+
+    private List<Match> rank(Mat image, Rect box, List<Reference> refs) {
+        float[] query=describe(image,box);
+        byte[] detail=sample(image,box,24,30);
         var top = new PriorityQueue<Ranking>(Comparator.comparingDouble(Ranking::score));
         for (var ref : refs) {
             double best = -1;
-            for (float[] candidate : ref.variants()) {
-                double score = 0;
-                for (int i=0; i<query.length; i++) score += query[i]*candidate[i];
-                best = Math.max(best,score);
-            }
-            if (top.size() == 3 && top.element().score() >= best) continue;
+            for (var candidate : ref.variants()) best=Math.max(best,coarse(query,candidate));
+            if (top.size() == 24 && top.element().score() >= best) continue;
             top.add(new Ranking(ref,best));
-            if (top.size()>3) top.remove();
+            if (top.size()>24) top.remove();
         }
-        return top.stream().sorted(Comparator.comparingDouble(Ranking::score).reversed()).map(item -> {
+        return top.stream().map(item -> {
+            double best=-1;
+            for(var v:item.hero().variants()) best=Math.max(best,refine(detail,v,coarse(query,v)));
+            return new Ranking(item.hero(),best);
+        }).sorted(Comparator.comparingDouble(Ranking::score).reversed()).limit(3).map(item -> {
             var ref = item.hero();
             return new Match(ref.id(), ref.ru(), ref.en(), ref.costume(), ref.index(),
                     urls.resolveUrl(ref.bucket(),ref.key()), Math.round(item.score()*1000)/1000.0);
@@ -165,7 +250,7 @@ public class DefenseLabService {
                 for (int i=0;i<5;i++) {
                     int x = bar.x + (int)Math.round(bar.width*i/5.0) + 2;
                     int w = bar.width/5 - 4;
-                    slots.add(new Slot(x,y,w,h,rank(describe(image,new Rect(x,y,w,h)),refs)));
+                    slots.add(new Slot(x,y,w,h,rank(image,new Rect(x,y,w,h),refs)));
                 }
                 int pad = bar.width/10;
                 var label = screenshot.getSubimage(bar.x+pad,bar.y,bar.width-pad,bar.height);
