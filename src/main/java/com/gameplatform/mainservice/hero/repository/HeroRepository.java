@@ -22,6 +22,11 @@ import java.util.List;
 import java.util.Optional;
 
 public interface HeroRepository extends JpaRepository<Hero, Long> {
+    @Query("select h.id from Hero h where h.status = :status")
+    List<Long> defenseIds(@Param("status") ContentStatus status);
+
+    List<Hero> findByIdGreaterThanAndPreviewBucketIsNotNullAndPreviewObjectKeyIsNotNullOrderByIdAsc(
+            Long id, Pageable page);
 
     Optional<Hero> findBySlug(String slug);
 

@@ -5,6 +5,8 @@ import com.gameplatform.mainservice.alliance.dto.CreateAllianceRequest;
 import com.gameplatform.mainservice.alliance.service.AllianceService;
 import com.gameplatform.mainservice.alliance.service.AllianceAccessService;
 import com.gameplatform.mainservice.alliance.service.AllianceWarService;
+import com.gameplatform.mainservice.alliance.service.AllianceDefenseService;
+import com.gameplatform.mainservice.recognition.service.DefenseLabService;
 import com.gameplatform.mainservice.alliance.service.AllianceAttackService;
 import com.gameplatform.mainservice.alliance.service.AllianceStatisticsService;
 import com.gameplatform.mainservice.alliance.service.AllianceReviewService;
@@ -19,6 +21,7 @@ import com.gameplatform.mainservice.recognition.service.RecognitionService;
 import com.gameplatform.mainservice.recognition.service.VisualTable;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 import com.gameplatform.mainservice.alliance.entity.AllianceMember.Role;
+import com.gameplatform.mainservice.alliance.entity.WarMode;
 import com.gameplatform.mainservice.exception.exceptions.InvalidAuthenticationException;
 import com.gameplatform.mainservice.exception.model.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,6 +45,38 @@ public class AllianceController {
     private final AllianceService service;
     private final AllianceAccessService access;
     private final AllianceWarService wars;
+    private final AllianceDefenseService defenses;
+    private final DefenseLabService defenseScanner;
+
+    @GetMapping("/{id}/wars/{warId}/defenses/heroes")
+    public List<AllianceDefenseService.Card> cards(Principal principal, @PathVariable UUID id, @PathVariable UUID warId) {
+        return defenses.catalog(id,userId(principal),warId);
+    }
+
+    @PostMapping("/{id}/wars/{warId}/defenses/prepare")
+    public DefenseLabService.Progress prepare(Principal principal, @PathVariable UUID id, @PathVariable UUID warId) {
+        attacks.authorizeScan(id,warId,userId(principal));
+        return defenseScanner.prepare(false);
+    }
+
+    @PostMapping(value="/{id}/wars/{warId}/defenses/scan",consumes="multipart/form-data")
+    public List<DefenseLabService.Defense> scanDefenses(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
+            @RequestParam Team team, @RequestPart("file") org.springframework.web.multipart.MultipartFile file) {
+        return defenses.scan(id,userId(principal),warId,team,file);
+    }
+
+    @GetMapping("/{id}/wars/{warId}/defenses")
+    public List<AllianceDefenseService.Lineup> lineups(Principal principal, @PathVariable UUID id,
+            @PathVariable UUID warId, @RequestParam Team team) {
+        return defenses.list(id,userId(principal),warId,team);
+    }
+
+    @PutMapping("/{id}/wars/{warId}/defenses")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void saveDefenses(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
+            @RequestParam Team team, @Valid @RequestBody AllianceDefenseService.Changes changes) {
+        defenses.save(id,userId(principal),warId,team,changes);
+    }
     private final AllianceAttackService attacks;
     private final RecognitionService recognition;
     private final AllianceStatisticsService statistics;
@@ -98,15 +133,24 @@ public class AllianceController {
         return result;
     }
 
+    public record ModeChange(@NotNull WarMode mode) {}
+
+    @RequestMapping(value = "/{id}/wars/{warId}/mode", method = {RequestMethod.PUT, RequestMethod.PATCH})
+    public AllianceWarService.War mode(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
+            @Valid @RequestBody ModeChange input) {
+        return wars.changeMode(id, userId(principal), warId, input.mode());
+    }
+
     @GetMapping("/{id}/statistics")
-    public AllianceStatisticsService.Statistics statistics(Principal principal, @PathVariable UUID id) {
-        return statistics.statistics(id, userId(principal), null, Team.BLUE);
+    public AllianceStatisticsService.Statistics statistics(Principal principal, @PathVariable UUID id,
+            @RequestParam(required = false) WarMode mode) {
+        return statistics.statistics(id, userId(principal), null, Team.BLUE, mode);
     }
 
     @GetMapping("/{id}/wars/{warId}/statistics")
     public AllianceStatisticsService.Statistics warStatistics(Principal principal, @PathVariable UUID id,
             @PathVariable UUID warId, @RequestParam(defaultValue = "BLUE") Team team) {
-        return statistics.statistics(id, userId(principal), warId, team);
+        return statistics.statistics(id, userId(principal), warId, team, null);
     }
 
     @GetMapping("/{id}/wars/{warId}/attacks")

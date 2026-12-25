@@ -32,7 +32,7 @@ class AttackOutcomeCalculatorTest {
             var preview = settings.evaluate("1", saved, request, Map.of());
             assertEquals(1, preview.attacks().size());
             var attack = preview.attacks().getFirst();
-            assertEquals("UNKNOWN", attack.leftName());
+            assertNull(attack.leftName());
             assertEquals(SUCCESS_CLEANUP, attack.outcome());
             var full = new AttackPreview("1", request.attacks(), reverse, false, true);
             assertEquals(FAIL_FULL_ATTACK, settings.evaluate("1", saved, full, Map.of()).attacks().getFirst().outcome());

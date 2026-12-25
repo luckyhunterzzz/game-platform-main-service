@@ -103,16 +103,16 @@ public class AllianceReviewService {
         for (int i = 0; i < rows.size(); i++) {
             var row = rows.get(i);
             var finding = findings.get(i);
-            String left = resolve(row.leftName(), row.team() == Team.RED, finding == null ? null : finding.left());
-            String right = resolve(row.rightName(), row.team() == Team.BLUE, finding == null ? null : finding.right());
+            String left = resolve(row.leftName(), finding == null ? null : finding.left());
+            String right = resolve(row.rightName(), finding == null ? null : finding.right());
             drafts.add(new AttackPreview.Draft(left, row.score(), right, row.team(), null, null));
         }
         return new AttackPreview(report.revision(), drafts, newest, prepend, false);
     }
 
-    private static String resolve(String raw, boolean opponent, AttackReview.Suggestion suggestion) {
+    private static String resolve(String raw, AttackReview.Suggestion suggestion) {
         if (suggestion != null && !"SIMILAR".equals(suggestion.reason())) return suggestion.name();
-        return opponent && (raw == null || raw.isBlank()) ? "UNKNOWN" : raw;
+        return raw;
     }
 
     public static List<AttackRow> rows(AllianceHistory history) {
