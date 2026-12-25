@@ -36,11 +36,18 @@ public class AllianceStatisticsService {
         return jdbc.query("""
                 SELECT p.nickname, coalesce(c.accounts, 1) AS accounts,
                        count(*) FILTER (WHERE p.war_id = :war AND p.attacking) AS hits
-                FROM alliance.player_activity p
+                FROM (
+                    SELECT nickname, war_id, attacking, war_date
+                    FROM alliance.player_activity WHERE alliance_id = :id AND team = 'BLUE'
+                    UNION ALL
+                    SELECT coalesce(a.canonical_name, m.nickname), NULL, false, NULL
+                    FROM alliance.alliance_members m
+                    LEFT JOIN alliance.player_aliases a ON a.alliance_id = m.alliance_id AND a.alias = m.nickname
+                    WHERE m.alliance_id = :id AND nullif(trim(m.nickname), '') IS NOT NULL
+                ) p
                 LEFT JOIN alliance.war_account_counts c ON c.war_id = :war AND c.nickname = p.nickname
-                WHERE p.alliance_id = :id AND p.team = 'BLUE'
                 GROUP BY p.nickname, c.accounts
-                ORDER BY bool_or(p.war_id = :war) DESC, max(p.war_date) DESC, p.nickname
+                ORDER BY bool_or(p.war_id = :war) DESC NULLS LAST, max(p.war_date) DESC NULLS LAST, p.nickname
                 """, java.util.Map.of("id", id, "war", warId), (rs, i) -> {
             int accounts = rs.getInt("accounts");
             String name = rs.getString("nickname");
@@ -67,15 +74,19 @@ public class AllianceStatisticsService {
     public record Metrics(long wars, long attacks, long points, long defenses, long pointsConceded,
                           long wins, long failures, long unknown, long oneShots, long cleanups,
                           long failedCleanups, long failedFullAttacks, BigDecimal successPercent,
-                          LocalDate lastWar, long needsReview) {}
+                          LocalDate lastWar, long needsReview, BigDecimal averagePoints, long shotsTaken,
+                          long shotsStopped, long cleanupsTaken, long cleanupsStopped, BigDecimal resistance,
+                          BigDecimal hitsPerKill) {}
     public record Player(String name, Metrics metrics) {}
     public record Statistics(Team team, long warsCreated, Metrics totals, List<Player> players) {}
 
-    public Statistics statistics(UUID id, UUID user, UUID warId, Team team) {
+    public Statistics statistics(UUID id, UUID user, UUID warId, Team team,
+                                 com.gameplatform.mainservice.alliance.entity.WarMode mode) {
         access.member(id, user);
         if (warId != null) attacks.revision(id, warId);
         if (team == Team.RED && warId == null) throw new IllegalArgumentException("Select a war for red team stats");
         var params = new MapSqlParameterSource("id", id).addValue("war", warId);
+        if (mode != null) params.addValue("mode", mode.name());
         var aliases = attacks.aliases(id);
         var players = new HashMap<String, Counter>();
         var totals = new Counter();
@@ -84,7 +95,8 @@ public class AllianceStatisticsService {
                        a.position_index, a.attacker, a.score, a.defender, a.attacking_team, a.target_defeated, a.cleanup
                 FROM alliance.wars w LEFT JOIN alliance.war_attacks a ON a.war_id = w.id
                 WHERE w.alliance_id = :id
-                """ + (warId == null ? "" : " AND w.id = :war ") + " ORDER BY w.id, a.position_index";
+                """ + (warId == null ? "" : " AND w.id = :war ") + (mode == null ? "" : " AND w.mode = :mode ")
+                + " ORDER BY w.id, a.position_index";
         return jdbc.query(sql, params, rs -> {
             long created = 0;
             boolean more = rs.next();
@@ -99,12 +111,27 @@ public class AllianceStatisticsService {
                     if (rs.getObject("position_index") != null) rows.add(AllianceAttackService.readAttack(rs));
                     more = rs.next();
                 } while (more && current.equals(rs.getObject("id", UUID.class)));
-                for (Attack row : AttackOutcomeCalculator.calculate(rows, blue, red, newest, aliases)) {
+                var evaluated = AttackOutcomeCalculator.calculate(rows, blue, red, newest, aliases);
+                var chains = new HashMap<String,Integer>();
+                for (Attack row : newest ? evaluated.reversed() : evaluated) {
                     boolean attacking = row.team() == team;
                     String name = attacking ? row.leftName() : row.rightName();
                     if (team == Team.BLUE) name = aliases.getOrDefault(name, name);
+                    var player = players.computeIfAbsent(name, ignored -> new Counter());
                     totals.add(current, date, row, attacking);
-                    players.computeIfAbsent(name, ignored -> new Counter()).add(current, date, row, attacking);
+                    player.add(current, date, row, attacking);
+                    if (!attacking) {
+                        Integer prior = chains.remove(name);
+                        int length = switch (row.outcome()) {
+                            case FAIL_FULL_ATTACK, SUCCESS_ONE_SHOT -> 1;
+                            case FAIL_CLEANUP, SUCCESS_CLEANUP -> prior == null ? 0 : prior + 1;
+                            default -> 0;
+                        };
+                        if (length > 0 && Boolean.TRUE.equals(row.estimate().defeated())) {
+                            totals.completed(length);
+                            player.completed(length);
+                        } else if (length > 0) chains.put(name, length);
+                    }
                 }
             }
             var ordered = players.entrySet().stream().map(e -> new Player(e.getKey(), e.getValue().metrics()))
@@ -118,6 +145,17 @@ public class AllianceStatisticsService {
     static final class Counter {
         private UUID lastId;
         private LocalDate lastWar;
+        private long shotsTaken, shotsStopped, cleanupsTaken, cleanupsStopped, completedHits, kills;
+
+        void completed(int hits) {
+            completedHits += hits;
+            kills++;
+        }
+
+        private static BigDecimal ratio(long amount, long count) {
+            return count == 0 ? null : BigDecimal.valueOf(amount)
+                    .divide(BigDecimal.valueOf(count), 2, java.math.RoundingMode.HALF_UP);
+        }
         private long wars, attacks, points, defenses, conceded, wins, failures, shots, cleanups, failedCleanups, failedFull, review;
 
         void add(UUID id, LocalDate date, Attack row, boolean attacking) {
@@ -130,6 +168,13 @@ public class AllianceStatisticsService {
             if (!attacking) {
                 defenses++;
                 conceded += row.score();
+                switch (row.outcome()) {
+                    case SUCCESS_ONE_SHOT -> shotsTaken++;
+                    case FAIL_FULL_ATTACK -> shotsStopped++;
+                    case SUCCESS_CLEANUP -> cleanupsTaken++;
+                    case FAIL_CLEANUP -> cleanupsStopped++;
+                    default -> { }
+                }
                 return;
             }
             attacks++;
@@ -151,7 +196,9 @@ public class AllianceStatisticsService {
             BigDecimal percent = known == 0 ? null : BigDecimal.valueOf(wins * 100)
                     .divide(BigDecimal.valueOf(known), 2, java.math.RoundingMode.HALF_UP);
             return new Metrics(wars, attacks, points, defenses, conceded, wins, failures, attacks - known,
-                    shots, cleanups, failedCleanups, failedFull, percent, lastWar, review);
+                    shots, cleanups, failedCleanups, failedFull, percent, lastWar, review,
+                    ratio(points, attacks), shotsTaken, shotsStopped, cleanupsTaken, cleanupsStopped,
+                    ratio(shotsStopped * 100, shotsStopped + shotsTaken), ratio(completedHits, kills));
         }
     }
 }
