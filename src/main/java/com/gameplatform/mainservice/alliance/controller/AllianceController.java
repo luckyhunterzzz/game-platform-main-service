@@ -5,6 +5,7 @@ import com.gameplatform.mainservice.alliance.dto.CreateAllianceRequest;
 import com.gameplatform.mainservice.alliance.service.AllianceService;
 import com.gameplatform.mainservice.alliance.service.AllianceAccessService;
 import com.gameplatform.mainservice.alliance.service.AllianceWarService;
+import com.gameplatform.mainservice.alliance.service.WarShareService;
 import com.gameplatform.mainservice.alliance.service.AllianceDefenseService;
 import com.gameplatform.mainservice.recognition.service.DefenseLabService;
 import com.gameplatform.mainservice.alliance.service.AllianceAttackService;
@@ -45,6 +46,30 @@ public class AllianceController {
     private final AllianceService service;
     private final AllianceAccessService access;
     private final AllianceWarService wars;
+    private final WarShareService shares;
+
+    @PostMapping("/{id}/wars/{warId}/shares")
+    public WarShareService.Link createShare(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
+                                             @Valid @RequestBody WarShareService.Options options) {
+        return shares.create(id, warId, userId(principal), options);
+    }
+
+    @PostMapping("/{id}/wars/{warId}/shares/preview")
+    public WarShareService.Report previewShare(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
+                                                @Valid @RequestBody WarShareService.Options options) {
+        return shares.preview(id, warId, userId(principal), options);
+    }
+
+    @GetMapping("/{id}/wars/{warId}/shares")
+    public List<WarShareService.Link> activeShares(Principal principal, @PathVariable UUID id, @PathVariable UUID warId) {
+        return shares.active(id, warId, userId(principal));
+    }
+
+    @DeleteMapping("/{id}/wars/{warId}/shares/{token}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeShare(Principal principal, @PathVariable UUID id, @PathVariable UUID warId, @PathVariable UUID token) {
+        shares.revoke(id, warId, userId(principal), token);
+    }
     private final AllianceDefenseService defenses;
     private final DefenseLabService defenseScanner;
 
