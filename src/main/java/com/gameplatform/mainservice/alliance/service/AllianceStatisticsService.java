@@ -84,6 +84,10 @@ public class AllianceStatisticsService {
                                  com.gameplatform.mainservice.alliance.entity.WarMode mode) {
         access.member(id, user);
         if (warId != null) attacks.revision(id, warId);
+        return calculate(id, warId, team, mode);
+    }
+
+    Statistics calculate(UUID id, UUID warId, Team team, com.gameplatform.mainservice.alliance.entity.WarMode mode) {
         if (team == Team.RED && warId == null) throw new IllegalArgumentException("Select a war for red team stats");
         var params = new MapSqlParameterSource("id", id).addValue("war", warId);
         if (mode != null) params.addValue("mode", mode.name());
