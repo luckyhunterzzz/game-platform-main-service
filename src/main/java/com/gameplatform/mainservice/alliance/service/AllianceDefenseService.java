@@ -82,6 +82,15 @@ public class AllianceDefenseService {
     public List<Lineup> list(UUID id, UUID user, UUID war, Team team) {
         access.member(id,user);
         attacks.revision(id,war);
+        return savedLineups(id, war, team);
+    }
+
+    List<Card> sharedCards(Set<Long> ids) {
+        return heroes.findAllById(ids).stream().filter(h -> h.getStatus() == ContentStatus.READY)
+                .map(this::card).toList();
+    }
+
+    List<Lineup> savedLineups(UUID id, UUID war, Team team) {
         var blocked = blocked(id,war,team);
         Map<String,String> aliases = team == Team.BLUE ? attacks.aliases(id) : Map.of();
         var result = new ArrayList<Lineup>();

@@ -36,6 +36,10 @@ public class AllianceAttackService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AllianceHistory history(UUID allianceId, UUID warId, UUID user) {
         access.member(allianceId, user);
+        return savedHistory(allianceId, warId);
+    }
+
+    AllianceHistory savedHistory(UUID allianceId, UUID warId) {
         return evaluate(allianceId, warId, null);
     }
 
