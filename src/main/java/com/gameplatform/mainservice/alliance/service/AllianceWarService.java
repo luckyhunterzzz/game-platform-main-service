@@ -24,13 +24,17 @@ public class AllianceWarService {
     private final AllianceWarRepository wars;
 
     public record CreateWar(@NotNull WarMode mode, @NotNull LocalDate warDate, @NotBlank String opponentName,
-                            @Positive @Max(30) int teamSize, @Positive @Max(30) int opponentSize) {}
-    public record War(UUID id, LocalDate warDate, String opponentName, int teamSize, int opponentSize, WarMode mode) {
+                            @Positive @Max(30) int teamSize, @Positive @Max(30) int opponentSize,
+                            @NotNull Integer teamUnused, @NotNull Integer opponentUnused) {}
+    public record Unused(@NotNull Integer teamUnused, @NotNull Integer opponentUnused) {}
+    public record War(UUID id, LocalDate warDate, String opponentName, int teamSize, int opponentSize, WarMode mode,
+                      Integer teamUnused, Integer opponentUnused) {
         public java.math.BigDecimal getTeamAverage() { return AttackOutcomeCalculator.average(teamSize); }
         public java.math.BigDecimal getOpponentAverage() { return AttackOutcomeCalculator.average(opponentSize); }
 
         static War from(AllianceWar war) {
-            return new War(war.getId(), war.getWarDate(), war.getOpponentName(), war.getTeamSize(), war.getOpponentSize(), war.getMode());
+            return new War(war.getId(), war.getWarDate(), war.getOpponentName(), war.getTeamSize(), war.getOpponentSize(), war.getMode(),
+                    war.getTeamUnused(), war.getOpponentUnused());
         }
     }
     public record History(List<War> items, long total, boolean hasNext) {}
@@ -42,7 +46,18 @@ public class AllianceWarService {
         var war = new AllianceWar(id, input.warDate(), AllianceService.validatedName(input.opponentName()),
                 input.teamSize(), input.opponentSize(), user);
         war.changeMode(input.mode());
+        war.changeUnused(input.teamUnused(), input.opponentUnused());
         return War.from(wars.save(war));
+    }
+
+    @Transactional
+    public War changeUnused(UUID id, UUID user, UUID warId, Unused input) {
+        access.lock(id);
+        access.requireManager(id, user);
+        var war = wars.findById(warId).filter(item -> id.equals(item.getAllianceId()))
+                .orElseThrow(() -> new NotFoundException("War not found"));
+        war.changeUnused(input.teamUnused(), input.opponentUnused());
+        return War.from(war);
     }
 
     @Transactional

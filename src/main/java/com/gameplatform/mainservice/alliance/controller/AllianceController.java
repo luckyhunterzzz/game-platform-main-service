@@ -20,6 +20,7 @@ import com.gameplatform.mainservice.alliance.dto.AllianceHistory;
 import com.gameplatform.mainservice.alliance.dto.AttackPreview;
 import com.gameplatform.mainservice.recognition.service.RecognitionService;
 import com.gameplatform.mainservice.recognition.service.VisualTable;
+import com.gameplatform.mainservice.recognition.service.NicknameMask;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 import com.gameplatform.mainservice.alliance.entity.AllianceMember.Role;
 import com.gameplatform.mainservice.alliance.entity.WarMode;
@@ -160,6 +161,12 @@ public class AllianceController {
 
     public record ModeChange(@NotNull WarMode mode) {}
 
+    @PutMapping("/{id}/wars/{warId}/unused")
+    public AllianceWarService.War unused(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
+                                         @Valid @RequestBody AllianceWarService.Unused input) {
+        return wars.changeUnused(id, userId(principal), warId, input);
+    }
+
     @RequestMapping(value = "/{id}/wars/{warId}/mode", method = {RequestMethod.PUT, RequestMethod.PATCH})
     public AllianceWarService.War mode(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
             @Valid @RequestBody ModeChange input) {
@@ -197,9 +204,19 @@ public class AllianceController {
     @PostMapping(value = "/{id}/wars/{warId}/visual", consumes = "multipart/form-data")
     public VisualTable.Page visual(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
             @RequestPart("file") org.springframework.web.multipart.MultipartFile file,
-            @Valid @RequestPart("input") VisualInput input) {
+            @Valid @RequestPart("input") VisualInput input,
+            @RequestParam(defaultValue = "false") boolean samples) {
         var known = attacks.signatures(id, warId, userId(principal));
-        return recognition.visual(file, input.area(), input.roster(), known);
+        return recognition.visual(file, input.area(), samples ? List.of() : input.roster(), known, samples);
+    }
+
+    public record Nicknames(@NotNull @Size(min = 1, max = 12) List<@NotNull @Valid NicknameMask> masks) {}
+
+    @PostMapping("/{id}/wars/{warId}/visual/names")
+    public List<String> nicknames(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
+                                  @Valid @RequestBody Nicknames input) {
+        attacks.authorizeScan(id, warId, userId(principal));
+        return recognition.nicknames(input.masks());
     }
 
     @PostMapping("/{id}/wars/{warId}/attacks/preview")
@@ -238,8 +255,9 @@ public class AllianceController {
 
     @ExceptionHandler(RecognitionUnavailableException.class)
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
-    public ErrorResponse unavailable(HttpServletRequest request) {
-        return new ErrorResponse(OffsetDateTime.now(), 503, "Service Unavailable", "OCR unavailable",
+    public ErrorResponse unavailable(HttpServletRequest request, RecognitionUnavailableException failure) {
+        return new ErrorResponse(OffsetDateTime.now(), 503, "Service Unavailable",
+                failure instanceof RecognitionUnavailableException.Busy ? "SCANNER_BUSY" : "OCR unavailable",
                 request.getRequestURI());
     }
 

@@ -30,12 +30,23 @@ public class RecognitionService {
     }
 
     public VisualTable.Page visual(MultipartFile file, VisualTable.Area area, List<String> gallery,
-                                   java.util.Map<String,String> known) {
-        if (!scanSlot.tryAcquire()) throw new RecognitionUnavailableException("Scanner busy");
+                                   java.util.Map<String,String> known, boolean samples) {
+        if (!scanSlot.tryAcquire()) throw new RecognitionUnavailableException.Busy();
         try {
-            return new VisualTable(gallery, known, this::nickname).read(reader.read(file), area, new ScoreReader(tessdata));
+            return new VisualTable(gallery, known, this::nickname, samples).read(reader.read(file), area, new ScoreReader(tessdata));
         } catch (LinkageError failure) {
             throw new RecognitionUnavailableException("OpenCV unavailable", failure);
+        } finally {
+            scanSlot.release();
+        }
+    }
+
+    public List<String> nicknames(List<NicknameMask> masks) {
+        if (!scanSlot.tryAcquire()) throw new RecognitionUnavailableException.Busy();
+        try {
+            return masks.stream().map(NicknameMask::image).map(this::nickname).toList();
+        } catch (LinkageError failure) {
+            throw new RecognitionUnavailableException("OCR unavailable", failure);
         } finally {
             scanSlot.release();
         }
@@ -51,7 +62,7 @@ public class RecognitionService {
             graphics.fillRect(0,0,width+20,height+20);
             for (int y=0;y<height;y++) for (int x=0;x<width;x++) {
                 int rgb = image.getRGB(x,y);
-                if ((rgb>>16&255)>=155 && (rgb>>8&255)>=95 && (rgb&255)>=115) padded.setRGB(x+10,y+10,0);
+                if (NicknameMask.isInk(rgb)) padded.setRGB(x+10,y+10,0);
             }
         } finally { graphics.dispose(); }
         engine.setDatapath(tessdata.toString());
@@ -67,7 +78,7 @@ public class RecognitionService {
 
     public ScanResponse scan(MultipartFile file) {
         if (!scanSlot.tryAcquire()) {
-            throw new RecognitionUnavailableException("Another scan is running. Please try again later.");
+            throw new RecognitionUnavailableException.Busy();
         }
         try {
             long start = System.nanoTime();
