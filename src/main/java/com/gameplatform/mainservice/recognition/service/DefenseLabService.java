@@ -3,6 +3,7 @@ package com.gameplatform.mainservice.recognition.service;
 import com.gameplatform.mainservice.hero.repository.HeroRepository;
 import com.gameplatform.mainservice.hero.repository.ElementRepository;
 import com.gameplatform.mainservice.recognition.model.Team;
+import com.gameplatform.mainservice.recognition.exception.RecognitionUnavailableException;
 import com.gameplatform.mainservice.publication.resolver.MediaUrlResolver;
 import io.minio.GetObjectArgs;
 import io.minio.MinioClient;
@@ -18,6 +19,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.awt.image.BufferedImage;
 import java.util.*;
+import java.util.concurrent.Semaphore;
 
 @Service
 @Slf4j
@@ -29,6 +31,7 @@ public class DefenseLabService {
     private final ScreenshotReader reader;
     private final RecognitionService ocr;
     private final ElementRepository elements;
+    private final Semaphore defenseSlot = new Semaphore(1);
     private final Map<Long,Integer> colors = new HashMap<>();
 
     public record Progress(int loaded, int skipped, boolean ready) {}
@@ -224,6 +227,15 @@ public class DefenseLabService {
     }
 
     public List<Defense> scan(MultipartFile file, Team team, Set<Long> allowed) {
+        if (!defenseSlot.tryAcquire()) throw new RecognitionUnavailableException.Busy();
+        try {
+            return scanLocked(file, team, allowed);
+        } finally {
+            defenseSlot.release();
+        }
+    }
+
+    private List<Defense> scanLocked(MultipartFile file, Team team, Set<Long> allowed) {
         List<Reference> refs;
         synchronized (this) {
             if (!ready || catalog.isEmpty()) throw new IllegalArgumentException("Prepare hero previews first");

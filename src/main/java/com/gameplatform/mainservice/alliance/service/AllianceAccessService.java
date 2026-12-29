@@ -110,7 +110,10 @@ public class AllianceAccessService {
 
     public void delete(UUID id, UUID user) {
         var alliance = lock(id);
-        requireOwner(id, user);
+        // The database cascades deletion. Do not retain a managed member referencing the removed alliance.
+        var role = members.findMembershipRole(id, user)
+                .orElseThrow(() -> new NotFoundException("Membership not found"));
+        if (role != Role.OWNER) throw new AccessDeniedException("Owner access required");
         alliances.delete(alliance);
     }
 
