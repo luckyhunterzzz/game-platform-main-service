@@ -33,6 +33,18 @@ public class AllianceWar {
     private int teamSize;
     @Column(name = "opponent_size", nullable = false)
     private int opponentSize;
+    @Column(name = "team_unused")
+    private Integer teamUnused;
+    @Column(name = "opponent_unused")
+    private Integer opponentUnused;
+
+    public void changeUnused(int team, int opponent) {
+        if (team < 0 || team > teamSize * 6 || opponent < 0 || opponent > opponentSize * 6)
+            throw new IllegalArgumentException("Invalid unused attack count");
+        teamUnused = team;
+        opponentUnused = opponent;
+    }
+
     @Column(name = "created_by", nullable = false)
     private UUID createdBy;
     @Column(name = "created_at", nullable = false)

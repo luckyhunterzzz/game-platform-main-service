@@ -10,11 +10,14 @@ import java.util.function.Function;
 
 /** One page at a time. The caller owns the temporary roster, never the source pixels. */
 public final class VisualTable {
-    public record Area(double x, double y, double width, double height) {}
+    public record Area(double x, double y, double width, double height, Double scoreLeft, Double scoreRight) {
+        public Area(double x, double y, double width, double height) { this(x,y,width,height,null,null); }
+    }
     public record Player(Team team, String signature, String name, int x, int y, int width, int height,
                          Integer similar, String fingerprint, String ink) {}
-    public record Hit(int left, Integer score, int right, boolean uncertain, int y, int height) {}
-    public record Page(List<Player> added, List<Hit> rows) {}
+    public record Hit(int left, Integer score, int right, boolean uncertain, int y, int height, boolean partial) {}
+    public record Fragment(int y, int height) {}
+    public record Page(List<Player> added, List<Hit> rows, List<Fragment> fragments) {}
     private record Template(int digit, double ratio, byte[] pixels) {}
     private record Band(int from, int to) {}
     private static final List<Template> DIGITS = new ArrayList<>();
@@ -102,11 +105,15 @@ public final class VisualTable {
         return new Rect(x1,y1,x2-x1,y2-y1);
     }
 
-    private int player(BufferedImage image, byte[] mask, byte[] binary, Rect box) {
-        int w = image.getWidth(), balance = 0;
+    private static Team color(byte[] mask, int w, Rect box) {
+        int balance = 0;
         for (int y = box.y; y < box.y+box.height; y++)
             for (int x = box.x; x < box.x+box.width; x++) balance += mask[y*w+x];
-        Team team = balance > 0 ? Team.BLUE : Team.RED;
+        return balance > 0 ? Team.BLUE : Team.RED;
+    }
+
+    private int player(BufferedImage image, Team team, byte[] binary, Rect box) {
+        int w = image.getWidth();
         var bits = normalize(binary,w,box,64,12);
         String signature = Base64.getEncoder().encodeToString(bits);
         double best = 0, runnerUp = 0;
@@ -143,24 +150,60 @@ public final class VisualTable {
         return roster.size()-1;
     }
 
+    // Find the two low-ink gutters flanking the score column. Ignore isolated noise.
+    static int[] scoreBounds(byte[] mask, int w, int top, int bottom) {
+        int[] sum = new int[w + 1];
+        for (int x = w*39/100; x < w*61/100; x++) {
+            int count = 0;
+            for (int y=top; y<bottom; y++) if (mask[y*w+x]!=0) count++;
+            sum[x+1] = sum[x] + count;
+        }
+        int center=w/2, half=(int)Math.round(w*.029), gutter=Math.max(2,w/140);
+        double best=Double.NEGATIVE_INFINITY;
+        for (int x=w*45/100; x<=w*55/100; x++) {
+            int a=x-half, b=x+half;
+            int noise=sum[a+gutter]-sum[a-gutter]+sum[b+gutter]-sum[b-gutter];
+            double quality=sum[b]-sum[a]-4.0*noise-Math.abs(x-w/2)*.03*(bottom-top);
+            if (quality>best) { best=quality; center=x; }
+        }
+        return new int[]{center-half,center+half};
+    }
+
     Page read(BufferedImage image, Area area, ScoreReader fallback) {
         int w = image.getWidth(), h = image.getHeight();
         int top = (int)(area.y*h), bottom = (int)((area.y+area.height)*h);
         int left = (int)(area.x*w), right = (int)((area.x+area.width)*w);
         if (w < 300 || top < 0 || bottom > h || left < 0 || right > w || bottom <= top ||
                 left >= w*.45 || right <= w*.55) throw new IllegalArgumentException("Select the full attack table");
-        int l = w*478/1000, r = w-l;
+        boolean manual = area.scoreLeft != null || area.scoreRight != null;
+        if (manual && (area.scoreLeft == null || area.scoreRight == null ||
+                !(area.scoreLeft >= .3 && area.scoreRight <= .7 && area.scoreLeft < area.scoreRight)))
+            throw new IllegalArgumentException("Invalid score columns");
         byte[] mask = new byte[w*h];
-        for (int y = top; y < bottom; y++) for (int x = Math.max(left,w*85/1000); x < Math.min(right,w*915/1000); x++) {
-            if (x > w*.885 && (y-top < w*.05 || bottom-y < w*.05)) continue;
+        for (int y = top; y < bottom; y++) for (int x = left; x < right; x++) {
+            if (!manual && x > w*.885 && (y-top < w*.05 || bottom-y < w*.05)) continue;
             int rgb = image.getRGB(x,y), red = rgb>>16&255, green = rgb>>8&255, blue = rgb&255;
             if (red >= 155 && green >= 95 && blue >= 115 && Math.abs(blue-red) >= 14)
                 mask[y*w+x] = (byte)(blue > red ? 1 : -1);
         }
+        int[] limits = manual ? new int[]{(int)Math.round(w*area.scoreLeft),(int)Math.round(w*area.scoreRight)}
+                              : scoreBounds(mask,w,top,bottom);
+        int l=limits[0], r=limits[1];
+        if (l<=left || r>=right || r-l<2) throw new IllegalArgumentException("Invalid score columns");
         byte[] binary = new byte[mask.length];
         for (int i=0;i<mask.length;i++) if (mask[i]!=0) binary[i]=(byte)255;
         List<Hit> hits = new ArrayList<>();
-        var lines = bands(mask,w,l,r,top,bottom,false,w/56);
+        List<Fragment> fragments = new ArrayList<>();
+        var candidates = bands(mask,w,l,r,top,bottom,false,Math.max(3,w/160));
+        // The game clips the end rows at its own panel, not necessarily at the crop edge.
+        var full = candidates.stream().filter(line -> line.to-line.from>=w/56).toList();
+        var lines = candidates.stream().filter(line -> {
+            if (line.to-line.from>=w/56 || line.from-top<w*.04 || bottom-line.to<w*.04) return true;
+            if (full.isEmpty()) return false;
+            Band first=full.getFirst(), last=full.getLast();
+            int distance = line.to <= first.from ? first.from-line.to : line.from-last.to;
+            return distance>=w*.01 && distance<=w*.04;
+        }).toList();
         if (lines.isEmpty() || lines.size()>40) throw new IllegalArgumentException("Check the selected table area");
         for (Band line : lines) {
             int y = (line.from+line.to)/2, half = (int)Math.round(w*.0185);
@@ -172,14 +215,28 @@ public final class VisualTable {
                 if (value < 0) { score = null; break; }
                 score = score*10+value;
             }
-            boolean uncertain = score == null || columns.isEmpty() || columns.size()>2;
-            if (uncertain) score = fallback.read(image,w/2,y,line.to-line.from);
-            int attacker = player(image,mask,binary,bounds(mask,w,left,l,a,b));
-            int defender = player(image,mask,binary,bounds(mask,w,r,right,a,b));
-            if (roster.get(attacker).charAt(0)==roster.get(defender).charAt(0))
-                throw new IllegalArgumentException("Cannot determine teams. Adjust the crop");
-            hits.add(new Hit(attacker,score,defender,uncertain,a,b-a));
+            boolean partial = line.to-line.from<w/56 || line.from<=top+1 || line.to>=bottom-1;
+            boolean uncertain = partial || score == null || columns.isEmpty() || columns.size()>2;
+            if (uncertain) score = fallback.read(image,(l+r)/2,y,line.to-line.from);
+            Rect first, second;
+            try {
+                first=bounds(mask,w,left,l,a,b);
+                second=bounds(mask,w,r,right,a,b);
+            } catch (IllegalArgumentException incomplete) {
+                if (!partial) throw incomplete;
+                fragments.add(new Fragment(a,b-a));
+                continue;
+            }
+            Team attacking=color(mask,w,first), defending=color(mask,w,second);
+            if (attacking == defending) {
+                if (!partial) throw new IllegalArgumentException("Cannot determine teams. Adjust the crop");
+                fragments.add(new Fragment(a,b-a));
+                continue;
+            }
+            int attacker = player(image,attacking,binary,first);
+            int defender = player(image,defending,binary,second);
+            hits.add(new Hit(attacker,score,defender,uncertain,a,b-a,partial));
         }
-        return new Page(added,hits);
+        return new Page(added,hits,fragments);
     }
 }

@@ -161,6 +161,12 @@ public class AllianceController {
 
     public record ModeChange(@NotNull WarMode mode) {}
 
+    @PutMapping("/{id}/wars/{warId}/unused")
+    public AllianceWarService.War unused(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
+                                         @Valid @RequestBody AllianceWarService.Unused input) {
+        return wars.changeUnused(id, userId(principal), warId, input);
+    }
+
     @RequestMapping(value = "/{id}/wars/{warId}/mode", method = {RequestMethod.PUT, RequestMethod.PATCH})
     public AllianceWarService.War mode(Principal principal, @PathVariable UUID id, @PathVariable UUID warId,
             @Valid @RequestBody ModeChange input) {
@@ -249,8 +255,9 @@ public class AllianceController {
 
     @ExceptionHandler(RecognitionUnavailableException.class)
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
-    public ErrorResponse unavailable(HttpServletRequest request) {
-        return new ErrorResponse(OffsetDateTime.now(), 503, "Service Unavailable", "OCR unavailable",
+    public ErrorResponse unavailable(HttpServletRequest request, RecognitionUnavailableException failure) {
+        return new ErrorResponse(OffsetDateTime.now(), 503, "Service Unavailable",
+                failure instanceof RecognitionUnavailableException.Busy ? "SCANNER_BUSY" : "OCR unavailable",
                 request.getRequestURI());
     }
 

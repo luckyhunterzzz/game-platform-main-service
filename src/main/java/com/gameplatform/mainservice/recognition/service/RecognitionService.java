@@ -31,7 +31,7 @@ public class RecognitionService {
 
     public VisualTable.Page visual(MultipartFile file, VisualTable.Area area, List<String> gallery,
                                    java.util.Map<String,String> known, boolean samples) {
-        if (!scanSlot.tryAcquire()) throw new RecognitionUnavailableException("Scanner busy");
+        if (!scanSlot.tryAcquire()) throw new RecognitionUnavailableException.Busy();
         try {
             return new VisualTable(gallery, known, this::nickname, samples).read(reader.read(file), area, new ScoreReader(tessdata));
         } catch (LinkageError failure) {
@@ -42,7 +42,7 @@ public class RecognitionService {
     }
 
     public List<String> nicknames(List<NicknameMask> masks) {
-        if (!scanSlot.tryAcquire()) throw new RecognitionUnavailableException("Scanner busy");
+        if (!scanSlot.tryAcquire()) throw new RecognitionUnavailableException.Busy();
         try {
             return masks.stream().map(NicknameMask::image).map(this::nickname).toList();
         } catch (LinkageError failure) {
@@ -78,7 +78,7 @@ public class RecognitionService {
 
     public ScanResponse scan(MultipartFile file) {
         if (!scanSlot.tryAcquire()) {
-            throw new RecognitionUnavailableException("Another scan is running. Please try again later.");
+            throw new RecognitionUnavailableException.Busy();
         }
         try {
             long start = System.nanoTime();
