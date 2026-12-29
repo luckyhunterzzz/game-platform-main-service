@@ -11,7 +11,8 @@ import java.util.function.Function;
 /** One page at a time. The caller owns the temporary roster, never the source pixels. */
 public final class VisualTable {
     public record Area(double x, double y, double width, double height) {}
-    public record Player(Team team, String signature, String name, int x, int y, int width, int height, Integer similar) {}
+    public record Player(Team team, String signature, String name, int x, int y, int width, int height,
+                         Integer similar, String fingerprint, String ink) {}
     public record Hit(int left, Integer score, int right, boolean uncertain, int y, int height) {}
     public record Page(List<Player> added, List<Hit> rows) {}
     private record Template(int digit, double ratio, byte[] pixels) {}
@@ -29,8 +30,10 @@ public final class VisualTable {
     private final Map<String,String> known;
     private final List<Player> added = new ArrayList<>();
     private final Function<BufferedImage,String> recognize;
+    private final boolean samples;
 
-    VisualTable(List<String> previous, Map<String,String> known, Function<BufferedImage,String> recognize) {
+    VisualTable(List<String> previous, Map<String,String> known, Function<BufferedImage,String> recognize, boolean samples) {
+        this.samples = samples;
         this.roster = new ArrayList<>(previous);
         this.known = known;
         this.recognize = recognize;
@@ -109,7 +112,7 @@ public final class VisualTable {
         double best = 0, runnerUp = 0;
         int match = -1;
         String prefix = team.name()+":";
-        for (int i = 0; i < roster.size(); i++) {
+        for (int i = 0; !samples && i < roster.size(); i++) {
             String entry = roster.get(i);
             if (!entry.startsWith(prefix)) continue;
             double score = similarity(bits,Base64.getDecoder().decode(entry.substring(prefix.length())));
@@ -126,8 +129,16 @@ public final class VisualTable {
                 if (score > top) { top = score; name = entry.getValue(); }
             }
         }
-        if (name == null) name = recognize.apply(image.getSubimage(box.x,box.y,box.width,box.height));
-        added.add(new Player(team,signature,name,box.x,box.y,box.width,box.height,best >= .68 ? match : null));
+        // Keep the 64x12 database key separate from the transient 128x24 comparison mask.
+        String fingerprint = null, ink = null;
+        if (samples) {
+            fingerprint = Base64.getEncoder().encodeToString(normalize(binary,w,box,128,24));
+            if (name == null) {
+                name = "";
+                ink = NicknameMask.pack(image.getSubimage(box.x,box.y,box.width,box.height));
+            }
+        } else if (name == null) name = recognize.apply(image.getSubimage(box.x,box.y,box.width,box.height));
+        added.add(new Player(team,signature,name,box.x,box.y,box.width,box.height,best >= .68 ? match : null,fingerprint,ink));
         roster.add(prefix+signature);
         return roster.size()-1;
     }
@@ -141,7 +152,7 @@ public final class VisualTable {
         int l = w*478/1000, r = w-l;
         byte[] mask = new byte[w*h];
         for (int y = top; y < bottom; y++) for (int x = Math.max(left,w*85/1000); x < Math.min(right,w*915/1000); x++) {
-            if (x > w*.87 && (y-top < w*.05 || bottom-y < w*.05)) continue;
+            if (x > w*.885 && (y-top < w*.05 || bottom-y < w*.05)) continue;
             int rgb = image.getRGB(x,y), red = rgb>>16&255, green = rgb>>8&255, blue = rgb&255;
             if (red >= 155 && green >= 95 && blue >= 115 && Math.abs(blue-red) >= 14)
                 mask[y*w+x] = (byte)(blue > red ? 1 : -1);
